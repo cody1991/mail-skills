@@ -218,6 +218,20 @@ class MailArchive:
                     )
         return new_count
 
+    def update_read_status(
+        self,
+        account_name: str,
+        folder: str,
+        uid: int,
+        is_unread: bool,
+    ) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE messages SET is_unread = ? WHERE account_name = ? AND folder = ? AND uid = ?",
+                (1 if is_unread else 0, account_name, folder, uid),
+            )
+            return cur.rowcount > 0
+
     def update_full_body(
         self,
         account_name: str,

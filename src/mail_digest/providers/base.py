@@ -43,3 +43,7 @@ class MailProvider(ABC):
         max_chars: int = 8000,
     ) -> EmailMessage | None:
         """Fetch a single email's full content by UID without marking it as read."""
+
+    def set_read_status(self, folder: str, uid: int, is_read: bool) -> None:
+        """Update read/unread flag on the remote mail server."""
+        raise NotImplementedError(f"{self.account.provider} 暂不支持同步修改已读状态")

@@ -691,6 +691,7 @@ function renderDetail(m) {
         <span><strong>UID：</strong>${m.uid}</span>
       </div>
       <div class="detail-actions">
+        <button class="btn" id="toggleReadBtn">${m.is_unread ? "标为已读（同步邮箱）" : "标为未读（同步邮箱）"}</button>
         <button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, 'high', 'open')">标为需关注</button>
         <button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, 'medium', 'open')">标为留意</button>
         <button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, 'low', 'dismissed')">忽略</button>
@@ -716,6 +717,32 @@ function renderDetail(m) {
       });
       iframe.srcdoc = buildSandboxedSrcdoc(m.body_html, state.allowRemoteImages);
     }
+  }
+
+  const toggleReadBtn = document.getElementById("toggleReadBtn");
+  if (toggleReadBtn) {
+    toggleReadBtn.addEventListener("click", async () => {
+      const targetRead = Boolean(m.is_unread);
+      toggleReadBtn.disabled = true;
+      toggleReadBtn.textContent = "同步中...";
+      try {
+        const res = await api(`/api/accounts/${encodeURIComponent(m.account)}/uid/${m.uid}/read`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ is_read: targetRead }),
+        });
+        const idx = state.messages.findIndex(x => x.account === m.account && x.uid === m.uid);
+        if (idx !== -1 && res.message) state.messages[idx] = res.message;
+        renderMessageList();
+        renderDetail(res.message);
+        loadOverview();
+        showToast(targetRead ? "已同步标为已读" : "已同步标为未读");
+      } catch (err) {
+        showToast(`同步失败: ${err.message}`);
+        toggleReadBtn.disabled = false;
+        toggleReadBtn.textContent = m.is_unread ? "标为已读（同步邮箱）" : "标为未读（同步邮箱）";
+      }
+    });
   }
 
   const modeHtmlBtn = document.getElementById("modeHtmlBtn");

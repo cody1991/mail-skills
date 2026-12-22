@@ -126,6 +126,36 @@ def _make_handler(ctx: _MailWebContext) -> type[BaseHTTPRequestHandler]:
                 self._send_json({"id": note_id, "ok": True})
                 return
 
+            if path.startswith("/api/accounts/") and path.endswith("/read"):
+                parts = path.strip("/").split("/")
+                # /api/accounts/<account>/uid/<uid>/read
+                if len(parts) == 6 and parts[3] == "uid" and parts[4].isdigit():
+                    msg = ctx.archive.get_message_by_uid(parts[2], int(parts[4]))
+                    if not msg:
+                        self._send_json({"error": "邮件不存在"}, status=404)
+                        return
+                    acc_cfg = next(
+                        (a for a in ctx.cfg.accounts if a.name == msg["account"]), None
+                    )
+                    if acc_cfg is None:
+                        self._send_json({"error": "未找到对应邮箱配置"}, status=404)
+                        return
+                    body = self._read_json_body()
+                    is_read = bool(body.get("is_read", True))
+                    try:
+                        provider = create_provider(acc_cfg)
+                        provider.set_read_status(msg["folder"], int(msg["uid"]), is_read)
+                    except Exception as exc:
+                        self._send_json({"error": str(exc)}, status=502)
+                        return
+                    ctx.archive.update_read_status(
+                        msg["account"], msg["folder"], int(msg["uid"]), is_unread=not is_read
+                    )
+                    self._send_json(
+                        {"ok": True, "message": ctx.archive.get_message_by_id(int(msg["id"]))}
+                    )
+                    return
+
             if path.startswith("/api/accounts/") and path.endswith("/triage"):
                 parts = path.strip("/").split("/")
                 # /api/accounts/<account>/uid/<uid>/triage

@@ -465,3 +465,19 @@ class ImapMailProvider(MailProvider):
                 conn.logout()
             except Exception:
                 pass
+
+    def set_read_status(self, folder: str, uid: int, is_read: bool) -> None:
+        conn = self._connect()
+        try:
+            status, data = conn.select(folder, readonly=False)
+            if status != "OK":
+                raise RuntimeError(f"无法以可写模式打开文件夹 {folder}: {data}")
+            op = "+FLAGS.SILENT" if is_read else "-FLAGS.SILENT"
+            status, resp = conn.uid("STORE", str(uid), op, r"(\Seen)")
+            if status != "OK":
+                raise RuntimeError(f"同步修改已读状态失败 (uid={uid}): {resp}")
+        finally:
+            try:
+                conn.logout()
+            except Exception:
+                pass
