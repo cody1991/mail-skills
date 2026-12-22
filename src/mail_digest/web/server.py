@@ -89,6 +89,10 @@ def _make_handler(ctx: _MailWebContext) -> type[BaseHTTPRequestHandler]:
                 self._send_json({"notes": ctx.archive.list_notes(limit=limit)})
                 return
 
+            if not path.startswith("/api/"):
+                self._send_html(_STATIC_DIR / "index.html")
+                return
+
             self._send_json({"error": "Not found"}, status=404)
 
         def do_POST(self) -> None:

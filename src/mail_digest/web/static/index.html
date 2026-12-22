@@ -351,6 +351,62 @@ async function api(url, opts) {
   return data;
 }
 
+function parseRouteFromLocation() {
+  const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  const qs = new URLSearchParams(window.location.search);
+
+  let view = "all";
+  let account = "all";
+  if (path.startsWith("/accounts/")) {
+    account = decodeURIComponent(path.slice("/accounts/".length)) || "all";
+  } else if (path.startsWith("/views/")) {
+    const v = decodeURIComponent(path.slice("/views/".length));
+    if (["high", "unread", "notes", "all"].includes(v)) view = v;
+  }
+
+  const days = qs.get("days") || "";
+  const q = qs.get("q") || "";
+  const mailRaw = qs.get("mail");
+  const selectedId = mailRaw && /^\d+$/.test(mailRaw) ? Number(mailRaw) : null;
+
+  return { view, account, days, q, selectedId };
+}
+
+function buildRouteUrl() {
+  let path = "/";
+  if (state.view === "notes" || state.view === "high" || state.view === "unread") {
+    path = `/views/${encodeURIComponent(state.view)}`;
+  } else if (state.account && state.account !== "all") {
+    path = `/accounts/${encodeURIComponent(state.account)}`;
+  }
+
+  const qs = new URLSearchParams();
+  if (state.days) qs.set("days", state.days);
+  if (state.q) qs.set("q", state.q);
+  if (state.selectedId && state.view !== "notes") qs.set("mail", String(state.selectedId));
+  const query = qs.toString();
+  return query ? `${path}?${query}` : path;
+}
+
+function syncUrl(replace = false) {
+  const nextUrl = buildRouteUrl();
+  const currentUrl = window.location.pathname + window.location.search;
+  if (nextUrl === currentUrl) return;
+  if (replace) {
+    window.history.replaceState(null, "", nextUrl);
+  } else {
+    window.history.pushState(null, "", nextUrl);
+  }
+}
+
+function applyControlsFromState() {
+  document.getElementById("searchInput").value = state.q;
+  document.querySelectorAll("#timeChips .chip").forEach(c => {
+    c.classList.toggle("active", (c.dataset.days || "") === (state.days || ""));
+  });
+  updateNavHighlight();
+}
+
 function formatShortTime(tsStr) {
   if (!tsStr) return "";
   const now = new Date();
@@ -386,8 +442,10 @@ async function loadOverview() {
     btn.addEventListener("click", () => {
       state.view = "all";
       state.account = btn.dataset.account;
+      state.selectedId = null;
       state.offset = 0;
       updateNavHighlight();
+      syncUrl(false);
       loadMessages(false);
     });
   });
@@ -488,14 +546,19 @@ function renderMessageList() {
   if (moreEl) moreEl.addEventListener("click", () => loadMessages(true));
 }
 
-async function selectMessage(id, fetchFull = false) {
+async function selectMessage(id, fetchFull = false, updateHistory = true) {
   state.selectedId = id;
+  if (updateHistory) syncUrl(false);
   document.querySelectorAll(".msg-card").forEach(el => {
     el.classList.toggle("active", Number(el.dataset.id) === id);
   });
-  const data = await api(`/api/messages/${id}${fetchFull ? "?fetch=1" : ""}`);
-  if (data.fetch_error) showToast(`回源拉取正文失败: ${data.fetch_error}`);
-  renderDetail(data.message);
+  try {
+    const data = await api(`/api/messages/${id}${fetchFull ? "?fetch=1" : ""}`);
+    if (data.fetch_error) showToast(`回源拉取正文失败: ${data.fetch_error}`);
+    renderDetail(data.message);
+  } catch (err) {
+    showToast(`读取邮件失败: ${err.message}`);
+  }
 }
 
 function renderDetail(m) {
@@ -598,8 +661,10 @@ document.querySelectorAll("#viewNav .nav-item").forEach(btn => {
   btn.addEventListener("click", () => {
     state.view = btn.dataset.view;
     state.account = "all";
+    state.selectedId = null;
     state.offset = 0;
     updateNavHighlight();
+    syncUrl(false);
     loadMessages(false);
   });
 });
@@ -610,6 +675,7 @@ document.querySelectorAll("#timeChips .chip").forEach(chip => {
     chip.classList.add("active");
     state.days = chip.dataset.days;
     state.offset = 0;
+    syncUrl(false);
     loadMessages(false);
   });
 });
@@ -624,6 +690,7 @@ document.getElementById("searchInput").addEventListener("input", e => {
       state.view = "all";
       updateNavHighlight();
     }
+    syncUrl(true);
     loadMessages(false);
   }, 220);
 });
@@ -657,10 +724,29 @@ document.getElementById("syncBtn").addEventListener("click", async () => {
   }
 });
 
+async function applyRouteAndLoad() {
+  const r = parseRouteFromLocation();
+  state.view = r.view;
+  state.account = r.account;
+  state.days = r.days;
+  state.q = r.q;
+  state.selectedId = r.selectedId;
+  state.offset = 0;
+  applyControlsFromState();
+  await loadMessages(false);
+  if (state.selectedId && state.view !== "notes") {
+    await selectMessage(state.selectedId, false, false);
+  }
+}
+
+window.addEventListener("popstate", () => {
+  applyRouteAndLoad();
+});
+
 // Init
 (async function init() {
   await loadOverview();
-  await loadMessages(false);
+  await applyRouteAndLoad();
 })();
 </script>
 </body>
