@@ -273,6 +273,10 @@
           <span class="nav-item-left"><span class="dot" style="background:#4f46e5"></span><span class="nav-item-name">全部邮件</span></span>
           <span class="count-pill" id="totalCount">0</span>
         </button>
+        <button class="nav-item" data-view="high">
+          <span class="nav-item-left"><span class="dot" style="background:#dc2626"></span><span class="nav-item-name">我的关注</span></span>
+          <span class="count-pill high" id="highCount">0</span>
+        </button>
         <button class="nav-item" data-view="unread">
           <span class="nav-item-left"><span class="dot" style="background:#0284c7"></span><span class="nav-item-name">仅看未读</span></span>
           <span class="count-pill" id="unreadCount">0</span>
@@ -473,6 +477,7 @@ async function loadOverview() {
   const data = await api("/api/overview");
   state.accounts = data.accounts || [];
   document.getElementById("totalCount").textContent = data.total_messages || 0;
+  document.getElementById("highCount").textContent = data.total_high || 0;
   document.getElementById("unreadCount").textContent = data.total_unread || 0;
   document.getElementById("notesCount").textContent = data.notes_count || 0;
 
@@ -549,7 +554,7 @@ async function loadMessages(append = false) {
   state.offset = state.messages.length;
 
   const accObj = state.accounts.find(a => a.name === state.account);
-  const titleMap = { all: "全部邮件", high: "需要关注", unread: "仅看未读" };
+  const titleMap = { all: "全部邮件", high: "我的关注", unread: "仅看未读" };
   document.getElementById("listTitle").textContent = accObj ? accObj.label : (titleMap[state.view] || "邮件");
   document.getElementById("listCount").textContent = `${state.total} 封`;
 
@@ -709,10 +714,12 @@ function renderDetail(m) {
       </div>
       <div class="detail-actions">
         <button class="btn" id="toggleReadBtn">${m.is_unread ? "标为已读（同步邮箱）" : "标为未读（同步邮箱）"}</button>
-        <button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, 'high', 'open')">标为需关注</button>
-        <button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, 'medium', 'open')">标为留意</button>
-        <button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, 'low', 'dismissed')">忽略</button>
-        <button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, '${esc(m.priority || "high")}', 'done')">标为已处理</button>
+        ${m.priority === "high" && m.triage_status !== "done"
+          ? `<button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, '', 'open')">取消关注</button>`
+          : `<button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, 'high', 'open')">★ 加入我的关注</button>`}
+        ${m.triage_status === "done"
+          ? `<button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, '${esc(m.priority || "")}', 'open')">重新打开</button>`
+          : `<button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, '${esc(m.priority || "high")}', 'done')">标为已处理</button>`}
         ${modeToggleHtml}
         ${!hasHtml ? `<button class="btn btn-primary" id="fetchFullBtn">加载原样 HTML / 完整正文</button>` : ""}
       </div>
