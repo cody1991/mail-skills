@@ -478,6 +478,11 @@ function formatShortTime(tsStr) {
   return tsStr.slice(5, 16);
 }
 
+function accountDisplayName(accObj, fallbackLabel) {
+  if (accObj && accObj.email) return accObj.email;
+  return (accObj && accObj.label) || fallbackLabel || "";
+}
+
 async function loadOverview() {
   const data = await api("/api/overview");
   state.accounts = data.accounts || [];
@@ -488,15 +493,12 @@ async function loadOverview() {
   nav.innerHTML = state.accounts.map(a => {
     const color = ACCOUNT_COLORS[a.name] || "#6366f1";
     const active = state.view === "account" && state.account === a.name ? "active" : "";
-    const subEmail = a.email ? `<span class="nav-item-sub" title="${esc(a.email)}">${esc(a.email)}</span>` : "";
+    const display = accountDisplayName(a, a.name);
     return `
-      <button class="nav-item ${active}" data-account="${esc(a.name)}">
+      <button class="nav-item ${active}" data-account="${esc(a.name)}" title="${esc(display)}">
         <span class="nav-item-left">
           <span class="dot" style="background:${color}"></span>
-          <span class="nav-item-text">
-            <span class="nav-item-name">${esc(a.label)}</span>
-            ${subEmail}
-          </span>
+          <span class="nav-item-name">${esc(display)}</span>
         </span>
         <span class="count-pill">${a.total_count}</span>
       </button>
@@ -519,12 +521,13 @@ async function loadOverview() {
   const syncList = document.getElementById("syncStatusList");
   syncList.innerHTML = state.accounts.map(a => {
     const ls = a.last_sync;
+    const display = accountDisplayName(a, a.name);
     if (!ls) {
-      return `<div class="sync-row"><span>${esc(a.label)}</span><span>未同步</span></div>`;
+      return `<div class="sync-row"><span class="nav-item-name" title="${esc(display)}">${esc(display)}</span><span>未同步</span></div>`;
     }
     const cls = ls.status === "ok" ? "sync-ok" : "sync-err";
     const label = ls.status === "ok" ? ls.finished_at.slice(5, 16) : "失败";
-    return `<div class="sync-row" title="${esc(ls.error_message || ls.finished_at)}"><span>${esc(a.label)}</span><span class="${cls}">${esc(label)}</span></div>`;
+    return `<div class="sync-row" title="${esc(ls.error_message || ls.finished_at)}"><span class="nav-item-name">${esc(display)}</span><span class="${cls}" style="flex-shrink:0;">${esc(label)}</span></div>`;
   }).join("") || "暂无账户";
 }
 
@@ -558,7 +561,7 @@ async function loadMessages(append = false) {
 
   const accObj = state.accounts.find(a => a.name === state.account);
   document.getElementById("listTitle").textContent =
-    state.view === "high" ? "我的关注" : (accObj ? accObj.label : "邮件");
+    state.view === "high" ? "我的关注" : accountDisplayName(accObj, "邮件");
   document.getElementById("listCount").textContent = `${state.total} 封`;
 
   renderMessageList();
@@ -575,7 +578,7 @@ function priorityTag(p, status) {
 function accountBadgeHtml(accountName, accountLabel) {
   const color = ACCOUNT_COLORS[accountName] || "#6366f1";
   const accObj = state.accounts.find(a => a.name === accountName);
-  const display = accObj && accObj.email ? `${accountLabel} · ${accObj.email}` : accountLabel;
+  const display = accountDisplayName(accObj, accountLabel);
   return `<span class="tag tag-account" title="${esc(display)}"><span class="tag-dot" style="background:${color}"></span>${esc(display)}</span>`;
 }
 
@@ -714,7 +717,7 @@ function renderDetail(m) {
     : `<div class="detail-body">${linkifyPlainText(bodyText)}</div>`;
 
   const accObj = state.accounts.find(a => a.name === m.account);
-  const accountDisplay = accObj && accObj.email ? `${m.account_label} (${accObj.email})` : m.account_label;
+  const accountDisplay = accountDisplayName(accObj, m.account_label);
 
   toolbar.classList.remove("hidden");
   toolbar.innerHTML = `
@@ -827,7 +830,7 @@ function renderNoteDetail(n) {
   }
   const accObj = state.accounts.find(a => a.name === n.account_scope);
   const scopeLabel = accObj
-    ? `${accObj.label}${accObj.email ? ` (${accObj.email})` : ""}`
+    ? accountDisplayName(accObj, n.account_scope)
     : (n.account_scope === "all" ? "全部邮箱" : n.account_scope);
   detailEl.innerHTML = `
     <div class="detail-card">
