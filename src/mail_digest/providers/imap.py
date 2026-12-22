@@ -120,7 +120,7 @@ def extract_body_parts(msg: Message, max_chars: int) -> tuple[str, str]:
             if part.get_content_maintype() == "multipart":
                 continue
             ctype = part.get_content_type().lower()
-            content_id = (part.get("Content-ID") or "").strip().strip("<>")
+            content_id = str(part.get("Content-ID") or "").strip().strip("<>")
             if content_id and ctype in _ALLOWED_INLINE_IMG_TYPES:
                 payload = part.get_payload(decode=True)
                 if payload and len(payload) <= _MAX_INLINE_CID_BYTES:
@@ -128,7 +128,7 @@ def extract_body_parts(msg: Message, max_chars: int) -> tuple[str, str]:
                     cid_map[content_id] = f"data:{ctype};base64,{b64}"
                 continue
 
-            disposition = (part.get("Content-Disposition") or "").lower()
+            disposition = str(part.get("Content-Disposition") or "").lower()
             if "attachment" in disposition:
                 continue
             if ctype == "text/plain":
@@ -172,10 +172,10 @@ def extract_body_snippet(msg: Message, max_chars: int) -> str:
     return snippet
 
 
-def parse_received_at(date_header: str | None) -> datetime:
+def parse_received_at(date_header: object | None) -> datetime:
     if date_header:
         try:
-            dt = parsedate_to_datetime(date_header)
+            dt = parsedate_to_datetime(str(date_header))
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=timezone.utc)
             return dt.astimezone()
@@ -240,11 +240,11 @@ class ImapMailProvider(MailProvider):
         if cutoff_dt is not None and received_at < cutoff_dt:
             return None
 
-        subject = decode_mime_header(parsed.get("Subject")) or "(无主题)"
-        raw_from = parsed.get("From") or ""
+        subject = decode_mime_header(str(parsed.get("Subject") or "")) or "(无主题)"
+        raw_from = str(parsed.get("From") or "")
         sender_name_raw, sender_email = parseaddr(raw_from)
         sender_name = decode_mime_header(sender_name_raw)
-        message_id = (parsed.get("Message-ID") or "").strip()
+        message_id = str(parsed.get("Message-ID") or "").strip()
         snippet, body_html = extract_body_parts(parsed, body_preview_chars)
 
         return EmailMessage(
@@ -439,11 +439,11 @@ class ImapMailProvider(MailProvider):
 
             parsed = email.message_from_bytes(raw_email)
             received_at = parse_received_at(parsed.get("Date"))
-            subject = decode_mime_header(parsed.get("Subject")) or "(无主题)"
-            raw_from = parsed.get("From") or ""
+            subject = decode_mime_header(str(parsed.get("Subject") or "")) or "(无主题)"
+            raw_from = str(parsed.get("From") or "")
             sender_name_raw, sender_email = parseaddr(raw_from)
             sender_name = decode_mime_header(sender_name_raw)
-            message_id = (parsed.get("Message-ID") or "").strip()
+            message_id = str(parsed.get("Message-ID") or "").strip()
             snippet, body_html = extract_body_parts(parsed, max_chars)
 
             return EmailMessage(
