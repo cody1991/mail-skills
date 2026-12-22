@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import email
 import html
 import imaplib
@@ -11,6 +12,7 @@ from email.message import Message
 from email.utils import parseaddr, parsedate_to_datetime
 from html.parser import HTMLParser
 
+from ..html_sanitize import sanitize_email_html
 from ..models import EmailMessage
 from ..state import FolderCursor
 from .base import FetchBatch, MailProvider
@@ -102,18 +104,32 @@ def _decode_payload(part: Message) -> str:
         return payload.decode("utf-8", errors="replace")
 
 
-def extract_body_snippet(msg: Message, max_chars: int) -> str:
+_MAX_INLINE_CID_BYTES = 512 * 1024
+_ALLOWED_INLINE_IMG_TYPES = frozenset({"image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp"})
+
+
+def extract_body_parts(msg: Message, max_chars: int) -> tuple[str, str]:
+    """Return (plain_snippet, sanitized_html) with small inline cid: images embedded as data URIs."""
     plain_parts: list[str] = []
     html_parts: list[str] = []
+    cid_map: dict[str, str] = {}
 
     if msg.is_multipart():
         for part in msg.walk():
             if part.get_content_maintype() == "multipart":
                 continue
+            ctype = part.get_content_type().lower()
+            content_id = (part.get("Content-ID") or "").strip().strip("<>")
+            if content_id and ctype in _ALLOWED_INLINE_IMG_TYPES:
+                payload = part.get_payload(decode=True)
+                if payload and len(payload) <= _MAX_INLINE_CID_BYTES:
+                    b64 = base64.b64encode(payload).decode("ascii")
+                    cid_map[content_id] = f"data:{ctype};base64,{b64}"
+                continue
+
             disposition = (part.get("Content-Disposition") or "").lower()
             if "attachment" in disposition:
                 continue
-            ctype = part.get_content_type().lower()
             if ctype == "text/plain":
                 text = _decode_payload(part).strip()
                 if text:
@@ -130,18 +146,29 @@ def extract_body_snippet(msg: Message, max_chars: int) -> str:
         else:
             plain_parts.append(content)
 
+    raw_html_combined = "\n".join(html_parts).strip()
+    if raw_html_combined and cid_map:
+        for cid, data_uri in cid_map.items():
+            raw_html_combined = raw_html_combined.replace(f"cid:{cid}", data_uri)
+    sanitized_html = sanitize_email_html(raw_html_combined) if raw_html_combined else ""
+
     if plain_parts:
         text = "\n".join(plain_parts)
-    elif html_parts:
-        text = html_to_text("\n".join(html_parts))
+    elif raw_html_combined:
+        text = html_to_text(raw_html_combined)
     else:
         text = ""
 
     text = re.sub(r"\r\n?", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     if len(text) > max_chars:
-        return text[:max_chars].rstrip() + "..."
-    return text
+        text = text[:max_chars].rstrip() + "..."
+    return text, sanitized_html
+
+
+def extract_body_snippet(msg: Message, max_chars: int) -> str:
+    snippet, _ = extract_body_parts(msg, max_chars)
+    return snippet
 
 
 def parse_received_at(date_header: str | None) -> datetime:
@@ -280,7 +307,7 @@ class ImapMailProvider(MailProvider):
                 sender_name_raw, sender_email = parseaddr(raw_from)
                 sender_name = decode_mime_header(sender_name_raw)
                 message_id = (parsed.get("Message-ID") or "").strip()
-                snippet = extract_body_snippet(parsed, body_preview_chars)
+                snippet, body_html = extract_body_parts(parsed, body_preview_chars)
 
                 messages.append(
                     EmailMessage(
@@ -295,6 +322,7 @@ class ImapMailProvider(MailProvider):
                         received_at=received_at,
                         snippet=snippet,
                         is_unread=is_unread,
+                        body_html=body_html,
                     )
                 )
 
@@ -349,7 +377,7 @@ class ImapMailProvider(MailProvider):
             sender_name_raw, sender_email = parseaddr(raw_from)
             sender_name = decode_mime_header(sender_name_raw)
             message_id = (parsed.get("Message-ID") or "").strip()
-            snippet = extract_body_snippet(parsed, max_chars)
+            snippet, body_html = extract_body_parts(parsed, max_chars)
 
             return EmailMessage(
                 account_name=self.account.name,
@@ -363,6 +391,7 @@ class ImapMailProvider(MailProvider):
                 received_at=received_at,
                 snippet=snippet,
                 is_unread=is_unread,
+                body_html=body_html,
             )
         finally:
             try:

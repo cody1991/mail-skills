@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS messages (
     is_unread INTEGER NOT NULL DEFAULT 1,
     snippet TEXT NOT NULL DEFAULT '',
     body_full TEXT NOT NULL DEFAULT '',
+    body_html TEXT NOT NULL DEFAULT '',
     priority TEXT NOT NULL DEFAULT '',
     triage_summary TEXT NOT NULL DEFAULT '',
     triage_reason TEXT NOT NULL DEFAULT '',
@@ -93,7 +94,7 @@ CREATE TABLE IF NOT EXISTS notes (
 """
 
 
-def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+def _row_to_dict(row: sqlite3.Row, include_html: bool = True) -> dict[str, Any]:
     sender_name = row["sender_name"] or ""
     sender_email = row["sender_email"] or ""
     if sender_name and sender_email and sender_name != sender_email:
@@ -101,6 +102,7 @@ def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     else:
         sender_display = sender_email or sender_name or "(未知发件人)"
 
+    raw_html = row["body_html"] if "body_html" in row.keys() else ""
     return {
         "id": row["id"],
         "account": row["account_name"],
@@ -117,6 +119,8 @@ def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
         "is_unread": bool(row["is_unread"]),
         "snippet": row["snippet"],
         "body_full": row["body_full"],
+        "has_html": bool(raw_html),
+        "body_html": raw_html if include_html else "",
         "priority": row["priority"],
         "triage_summary": row["triage_summary"],
         "triage_reason": row["triage_reason"],
@@ -148,6 +152,9 @@ class MailArchive:
     def _init_db(self) -> None:
         with self._connect() as conn:
             conn.executescript(_SCHEMA_SQL)
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(messages)").fetchall()}
+            if "body_html" not in cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN body_html TEXT NOT NULL DEFAULT ''")
 
     def upsert_messages(self, messages: list[EmailMessage]) -> int:
         if not messages:
@@ -168,8 +175,8 @@ class MailArchive:
                         INSERT INTO messages (
                             account_name, account_label, folder, uid, message_id,
                             subject, sender_name, sender_email, received_at, received_ts,
-                            is_unread, snippet, synced_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            is_unread, snippet, body_html, synced_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             msg.account_name,
@@ -184,6 +191,7 @@ class MailArchive:
                             received_ts,
                             1 if msg.is_unread else 0,
                             msg.snippet,
+                            msg.body_html,
                             now_iso,
                         ),
                     )
@@ -193,7 +201,8 @@ class MailArchive:
                         """
                         UPDATE messages
                         SET account_label = ?, is_unread = ?, synced_at = ?,
-                            snippet = CASE WHEN length(?) > length(snippet) THEN ? ELSE snippet END
+                            snippet = CASE WHEN length(?) > length(snippet) THEN ? ELSE snippet END,
+                            body_html = CASE WHEN length(?) > length(body_html) THEN ? ELSE body_html END
                         WHERE id = ?
                         """,
                         (
@@ -202,6 +211,8 @@ class MailArchive:
                             now_iso,
                             msg.snippet,
                             msg.snippet,
+                            msg.body_html,
+                            msg.body_html,
                             existing["id"],
                         ),
                     )
@@ -213,11 +224,17 @@ class MailArchive:
         folder: str,
         uid: int,
         body_full: str,
+        body_html: str = "",
     ) -> None:
         with self._connect() as conn:
             conn.execute(
-                "UPDATE messages SET body_full = ? WHERE account_name = ? AND folder = ? AND uid = ?",
-                (body_full, account_name, folder, uid),
+                """
+                UPDATE messages
+                SET body_full = ?,
+                    body_html = CASE WHEN length(?) > 0 THEN ? ELSE body_html END
+                WHERE account_name = ? AND folder = ? AND uid = ?
+                """,
+                (body_full, body_html, body_html, account_name, folder, uid),
             )
 
     def save_triage(
@@ -409,7 +426,7 @@ class MailArchive:
                 [*params, limit, offset],
             ).fetchall()
 
-        return [_row_to_dict(r) for r in rows], total
+        return [_row_to_dict(r, include_html=False) for r in rows], total
 
     def get_message_by_id(self, msg_id: int) -> dict[str, Any] | None:
         with self._connect() as conn:

@@ -9,6 +9,7 @@ from pathlib import Path
 from mail_digest.analyzer import _extract_json_array, triage_emails
 from mail_digest.archive import MailArchive
 from mail_digest.config import load_config
+from mail_digest.html_sanitize import sanitize_email_html
 from mail_digest.models import EmailMessage, LLMConfig, RulesConfig
 from mail_digest.providers.imap import (
     decode_mime_header,
@@ -211,6 +212,23 @@ class TestMailDigestCore(unittest.TestCase):
             # Stats
             stats = archive.account_stats()
             self.assertEqual(len(stats), 2)
+
+    def test_sanitize_email_html(self) -> None:
+        dirty = (
+            '<div><script>alert(1)</script>'
+            '<a href="javascript:evil()" onclick="steal()">Bad</a>'
+            '<a href="https://example.com">Good</a>'
+            '<img src="https://example.com/a.png" onerror="x()"></div>'
+        )
+        clean = sanitize_email_html(dirty)
+        self.assertNotIn("<script", clean)
+        self.assertNotIn("alert(1)", clean)
+        self.assertNotIn("javascript:", clean)
+        self.assertNotIn("onclick", clean)
+        self.assertNotIn("onerror", clean)
+        self.assertIn('href="https://example.com"', clean)
+        self.assertIn('target="_blank"', clean)
+        self.assertIn('src="https://example.com/a.png"', clean)
 
 
 if __name__ == "__main__":

@@ -321,7 +321,7 @@ def cmd_read(args: argparse.Namespace) -> int:
             print(f"未找到邮件: account={acc.name}, folder={folder}, uid={args.uid}", file=sys.stderr)
             return 1
         archive.upsert_messages([msg])
-        archive.update_full_body(acc.name, folder, args.uid, msg.snippet)
+        archive.update_full_body(acc.name, folder, args.uid, msg.snippet, msg.body_html)
         msg_dict = archive.get_message_by_uid(acc.name, args.uid, folder=folder) or {
             "account": msg.account_name,
             "account_label": msg.account_label,

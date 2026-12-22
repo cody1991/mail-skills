@@ -86,6 +86,7 @@ class EmailMessage:
     received_at: datetime
     snippet: str
     is_unread: bool = True
+    body_html: str = ""
 
     @property
     def sender_display(self) -> str:

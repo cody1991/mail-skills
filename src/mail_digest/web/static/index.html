@@ -201,6 +201,24 @@
     margin-top: 18px; white-space: pre-wrap; word-break: break-word;
     font-size: 14px; line-height: 1.7; color: #1e293b;
   }
+  .detail-body a { color: var(--accent); text-decoration: underline; }
+  .mail-iframe-wrap {
+    margin-top: 16px; border: 1px solid var(--border);
+    border-radius: 10px; overflow: hidden; background: #ffffff;
+  }
+  .mail-iframe {
+    width: 100%; border: none; display: block; min-height: 360px; background: #ffffff;
+  }
+  .view-toggle {
+    display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+  }
+  .view-toggle button {
+    border: none; background: #fff; color: var(--text-muted); padding: 5px 10px;
+    font-size: 12.5px; cursor: pointer;
+  }
+  .view-toggle button.active {
+    background: var(--text); color: #fff; font-weight: 600;
+  }
   .empty-state {
     height: 100%; display: flex; flex-direction: column;
     align-items: center; justify-content: center; color: var(--text-muted);
@@ -325,6 +343,9 @@ const state = {
   hasMore: false,
   messages: [],
   selectedKey: null, // "<account>:<uid>"
+  currentMessage: null,
+  renderMode: "html", // html | text
+  allowRemoteImages: true,
   accounts: [],
 };
 
@@ -592,11 +613,53 @@ async function selectMessage(account, uid, fetchFull = false, updateHistory = tr
   }
 }
 
+function linkifyPlainText(text) {
+  const escaped = esc(text || "");
+  return escaped.replace(
+    /(https?:\/\/[^\s<>"'）)]+)/g,
+    '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>'
+  );
+}
+
+function buildSandboxedSrcdoc(rawHtml, allowRemoteImages) {
+  const imgPolicy = allowRemoteImages ? "img-src data: https: http:;" : "img-src data:;";
+  const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' https: http:; font-src data: https: http:; ${imgPolicy}">`;
+  const baseStyle = `<style>
+    html, body { margin: 0; padding: 14px 16px; background: #ffffff; color: #0f172a;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "PingFang SC", sans-serif;
+      font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+    img { max-width: 100% !important; height: auto !important; }
+    table { max-width: 100% !important; }
+    a { color: #2563eb; }
+    pre, code { white-space: pre-wrap; word-break: break-word; }
+  </style>`;
+  if (/<head[\s>]/i.test(rawHtml)) {
+    return rawHtml.replace(/<head([^>]*)>/i, `<head$1>${csp}${baseStyle}`);
+  }
+  return `<!DOCTYPE html><html><head><meta charset="utf-8">${csp}${baseStyle}</head><body>${rawHtml}</body></html>`;
+}
+
+function resizeMailIframe(iframe) {
+  try {
+    const doc = iframe.contentDocument;
+    if (!doc) return;
+    const h = Math.max(
+      doc.body ? doc.body.scrollHeight : 0,
+      doc.documentElement ? doc.documentElement.scrollHeight : 0,
+      260
+    );
+    iframe.style.height = (h + 24) + "px";
+  } catch (e) {}
+}
+
 function renderDetail(m) {
   const area = document.getElementById("detailArea");
   if (!m) return;
+  state.currentMessage = m;
+  const hasHtml = Boolean(m.body_html);
+  const mode = (hasHtml && state.renderMode !== "text") ? "html" : "text";
   const bodyText = m.body_full || m.snippet || "(无正文内容)";
-  const hasFull = Boolean(m.body_full);
+  const hasFull = Boolean(m.body_full || m.body_html);
   const triageHtml = (m.triage_summary || m.triage_reason || m.triage_action) ? `
     <div class="triage-banner ${esc(m.priority)}">
       ${m.triage_summary ? `<div><strong>摘要：</strong>${esc(m.triage_summary)}</div>` : ""}
@@ -604,6 +667,18 @@ function renderDetail(m) {
       ${m.triage_action ? `<div><strong>建议动作：</strong>${esc(m.triage_action)}</div>` : ""}
     </div>
   ` : "";
+
+  const modeToggleHtml = hasHtml ? `
+    <div class="view-toggle">
+      <button id="modeHtmlBtn" class="${mode === "html" ? "active" : ""}">HTML 原样</button>
+      <button id="modeTextBtn" class="${mode === "text" ? "active" : ""}">纯文本</button>
+    </div>
+    ${mode === "html" ? `<button class="btn" id="imgToggleBtn">${state.allowRemoteImages ? "屏蔽远程图片" : "显示远程图片"}</button>` : ""}
+  ` : "";
+
+  const bodySectionHtml = mode === "html"
+    ? `<div class="mail-iframe-wrap"><iframe id="mailIframe" class="mail-iframe" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe></div>`
+    : `<div class="detail-body">${linkifyPlainText(bodyText)}</div>`;
 
   area.innerHTML = `
     <div class="detail-card">
@@ -620,12 +695,36 @@ function renderDetail(m) {
         <button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, 'medium', 'open')">标为留意</button>
         <button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, 'low', 'dismissed')">忽略</button>
         <button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, '${esc(m.priority || "high")}', 'done')">标为已处理</button>
-        ${!hasFull ? `<button class="btn btn-primary" id="fetchFullBtn">加载完整正文</button>` : `<span style="font-size:12px;color:var(--ok);">已缓存完整正文</span>`}
+        ${modeToggleHtml}
+        ${!hasHtml ? `<button class="btn btn-primary" id="fetchFullBtn">加载原样 HTML / 完整正文</button>` : ""}
       </div>
       ${triageHtml}
-      <div class="detail-body">${esc(bodyText)}</div>
+      ${bodySectionHtml}
     </div>
   `;
+
+  if (mode === "html") {
+    const iframe = document.getElementById("mailIframe");
+    if (iframe) {
+      iframe.addEventListener("load", () => {
+        resizeMailIframe(iframe);
+        try {
+          const imgs = iframe.contentDocument.querySelectorAll("img");
+          imgs.forEach(img => img.addEventListener("load", () => resizeMailIframe(iframe)));
+        } catch (e) {}
+        setTimeout(() => resizeMailIframe(iframe), 350);
+      });
+      iframe.srcdoc = buildSandboxedSrcdoc(m.body_html, state.allowRemoteImages);
+    }
+  }
+
+  const modeHtmlBtn = document.getElementById("modeHtmlBtn");
+  if (modeHtmlBtn) modeHtmlBtn.addEventListener("click", () => { state.renderMode = "html"; renderDetail(m); });
+  const modeTextBtn = document.getElementById("modeTextBtn");
+  if (modeTextBtn) modeTextBtn.addEventListener("click", () => { state.renderMode = "text"; renderDetail(m); });
+  const imgToggleBtn = document.getElementById("imgToggleBtn");
+  if (imgToggleBtn) imgToggleBtn.addEventListener("click", () => { state.allowRemoteImages = !state.allowRemoteImages; renderDetail(m); });
+
   const fullBtn = document.getElementById("fetchFullBtn");
   if (fullBtn) {
     fullBtn.addEventListener("click", async () => {

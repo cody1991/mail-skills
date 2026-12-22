@@ -270,7 +270,7 @@ def _make_handler(ctx: _MailWebContext) -> type[BaseHTTPRequestHandler]:
             self, msg: dict[str, Any], fetch_full: bool = False
         ) -> None:
             msg_id = int(msg["id"])
-            if fetch_full and not msg.get("body_full"):
+            if fetch_full and (not msg.get("body_full") or not msg.get("body_html")):
                 acc_cfg = next((a for a in ctx.cfg.accounts if a.name == msg["account"]), None)
                 if acc_cfg is not None:
                     try:
@@ -280,12 +280,13 @@ def _make_handler(ctx: _MailWebContext) -> type[BaseHTTPRequestHandler]:
                             uid=int(msg["uid"]),
                             max_chars=16000,
                         )
-                        if fetched and fetched.snippet:
+                        if fetched and (fetched.snippet or fetched.body_html):
                             ctx.archive.update_full_body(
                                 msg["account"],
                                 msg["folder"],
                                 int(msg["uid"]),
                                 fetched.snippet,
+                                fetched.body_html,
                             )
                             msg = ctx.archive.get_message_by_id(msg_id) or msg
                     except Exception as exc:
