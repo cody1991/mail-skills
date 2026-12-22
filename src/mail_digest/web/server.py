@@ -209,6 +209,7 @@ def _make_handler(ctx: _MailWebContext) -> type[BaseHTTPRequestHandler]:
                     {
                         "name": acc.name,
                         "label": acc.label,
+                        "email": acc.username,
                         "provider": acc.provider,
                         "enabled": acc.enabled,
                         "total_count": st.get("total_count", 0),
