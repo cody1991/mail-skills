@@ -89,19 +89,18 @@ PYTHONPATH=src python3 -m mail_digest note add --title "每日简报" --content 
 PYTHONPATH=src python3 -m mail_digest note list --json
 ```
 
-## 可选：macOS 每日定时任务（`launchd`）
-
-如果需要每天定时自动扫描并输出 Markdown 报告（支持可选的 OpenAI 兼容大模型 API 与企业微信群机器人 Webhook）：
+## macOS 后台定时同步与网页常驻自启（`launchd`）
 
 ```bash
-# 默认每天 09:00 自动执行
-./scripts/install_launchd.sh
+# 安装每小时自动同步 + 企业微信新邮件通知（失败/休眠自动拉长回溯窗口）
+./scripts/install_launchd.sh --interval 3600
 
-# 自定义时间，例如每天 08:30
-./scripts/install_launchd.sh --hour 8 --minute 30
+# 安装本地网页端开机自启常驻（http://127.0.0.1:8766）
+./scripts/install_web_launchd.sh --port 8766
 
-# 卸载定时任务
+# 卸载对应任务
 ./scripts/install_launchd.sh uninstall
+./scripts/install_web_launchd.sh uninstall
 ```
 
 ## 开发与测试
