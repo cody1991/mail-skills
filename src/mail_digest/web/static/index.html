@@ -798,6 +798,28 @@ window.setTriage = async function(account, uid, priority, status) {
   }
 };
 
+function renderNoteDetail(n) {
+  const detailEl = document.getElementById("detailArea");
+  if (!n) {
+    detailEl.innerHTML = `<div class="empty-state"><div>选择左侧一条笔记查看详情</div></div>`;
+    return;
+  }
+  const accObj = state.accounts.find(a => a.name === n.account_scope);
+  const scopeLabel = accObj
+    ? `${accObj.label}${accObj.email ? ` (${accObj.email})` : ""}`
+    : (n.account_scope === "all" ? "全部邮箱" : n.account_scope);
+  detailEl.innerHTML = `
+    <div class="detail-card">
+      <h1 class="detail-subject">${esc(n.title)}</h1>
+      <div class="detail-meta">
+        <span><strong>所属范围：</strong>${esc(scopeLabel)}</span>
+        <span><strong>生成时间：</strong>${esc(n.created_at)}</span>
+      </div>
+      <div class="detail-body">${linkifyPlainText(n.content)}</div>
+    </div>
+  `;
+}
+
 async function loadNotesView() {
   document.getElementById("listTitle").textContent = "Agent 简报笔记";
   const data = await api("/api/notes");
@@ -812,23 +834,38 @@ async function loadNotesView() {
     return;
   }
 
-  listEl.innerHTML = notes.map(n => `
-    <div class="msg-card" data-note-id="${n.id}">
-      <div class="msg-card-top">
-        <span class="msg-subject" style="font-weight:600;">${esc(n.title)}</span>
-        <span class="msg-time">${esc(formatShortTime(n.created_at))}</span>
-      </div>
-      <div class="msg-preview">${esc(n.content)}</div>
-    </div>
-  `).join("");
+  let activeNoteId = notes[0].id;
 
-  detailEl.innerHTML = notes.map(n => `
-    <div class="note-card">
-      <div class="note-title">${esc(n.title)}</div>
-      <div class="note-meta">范围: ${esc(n.account_scope)} · 时间: ${esc(n.created_at)}</div>
-      <div class="note-body">${esc(n.content)}</div>
-    </div>
-  `).join("");
+  function renderNoteList() {
+    listEl.innerHTML = notes.map(n => {
+      const accObj = state.accounts.find(a => a.name === n.account_scope);
+      const badge = accObj
+        ? accountBadgeHtml(accObj.name, accObj.label)
+        : `<span class="tag tag-account">${esc(n.account_scope === "all" ? "全部邮箱" : n.account_scope)}</span>`;
+      const active = n.id === activeNoteId ? "active" : "";
+      return `
+        <div class="msg-card ${active}" data-note-id="${n.id}">
+          <div class="msg-card-top">
+            <span class="msg-subject" style="font-weight:600;">${esc(n.title)}</span>
+            <span class="msg-time">${esc(formatShortTime(n.created_at))}</span>
+          </div>
+          <div class="msg-preview">${esc(n.content)}</div>
+          <div class="msg-tags">${badge}</div>
+        </div>
+      `;
+    }).join("");
+
+    listEl.querySelectorAll(".msg-card").forEach(el => {
+      el.addEventListener("click", () => {
+        activeNoteId = Number(el.dataset.noteId);
+        renderNoteList();
+        renderNoteDetail(notes.find(x => x.id === activeNoteId));
+      });
+    });
+  }
+
+  renderNoteList();
+  renderNoteDetail(notes[0]);
 }
 
 // Event wiring
