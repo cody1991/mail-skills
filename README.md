@@ -1,78 +1,97 @@
-# Mail Digest / Mail Skills — 多邮箱只读查询与关注度分拣
+# Mail Skills — 多邮箱本地归档、网页浏览与 Agent Skill
 
-零外部依赖（纯 Python 3.11+ 标准库）的多邮箱只读工具与 Agent Skill。支持统一通过 IMAP 只读读取 **QQ 邮箱、多个 Gmail、企业微信邮箱**等，严格不修改原始已读/未读状态。
+零外部依赖（纯 Python 3.11+ 标准库）的多邮箱管理工具。支持通过 IMAP 统一同步 **QQ 邮箱、多个 Gmail、企业微信邮箱**等到本地 SQLite + FTS5 归档库，配套**零构建本地网页端**和 **全局 Agent Skill**（供 Gemini / Cursor / Claude Code 等直接对话调用，无需额外配置外部 LLM API）。
 
-既可以作为 **全局 Agent Skill**（已软链接到 `~/.agents/skills/mail-skills` 和 `~/.cursor/skills/mail-skills`）直接由 Gemini / Cursor 等对话调用（无需额外配置 LLM API），也可以搭配 `launchd` 作为每日定时扫描脚本。
+## 核心特性
 
-## Agent / 命令行常用指令
+- **纯 IMAP 统一接入**：支持同时配置多个 Gmail、QQ 邮箱、企业微信邮箱等；同步与阅读默认严格只读（`readonly=True` + `BODY.PEEK[]`），不破坏原邮箱已读/未读状态。
+- **本地统一归档（仓库外存储）**：默认归档到 `~/.local/share/mail-skills/archive/mail.db`（SQLite + FTS5 全文检索），与代码仓库完全隔离；支持按批（25 封/批）高速拉取与 `--since YYYY-MM-DD` 断点续传。
+- **零构建本地网页管理端（`serve`）**：
+  - 仅监听 `127.0.0.1`，左侧按全部 / 仅看未读 / Agent 简报笔记 / 各邮箱账户（含具体邮箱地址与色点）切换。
+  - **沙盒 `<iframe>` 原样 HTML 渲染**：自动清洗危险脚本与事件属性、内嵌小体积 `cid:` 图片，支持「HTML 原样 / 纯文本」切换及「屏蔽 / 显示远程图片」隐私开关。
+  - **稳定 URL 路由**：支持 `/accounts/<account>/uid/<uid>`、`/views/unread`、`/views/notes` 与 `?days=...&q=...`，刷新或前进/后退直接保留当前视图与邮件。
+  - **按需双向同步已读状态**：默认看邮件保持只读；详情页提供「标为已读 / 标为未读（同步邮箱）」按钮，点击后通过 IMAP 同步更新原邮箱状态。
+  - **Agent 简报笔记视图**：集中查看 Agent 保存的每日/周期邮件关注报告。
+- **全局 Agent Skill**：自带 [SKILL.md](SKILL.md)，软链接到全局技能目录后，可在任意项目中用自然语言查邮件、搜发件人、整理重要邮件报告。
 
-```bash
-# 查看已配置的邮箱账号及本地归档统计
-PYTHONPATH=src python3 -m mail_digest accounts --json
+## 快速开始
 
-# 从所有已启用邮箱只读同步最新 72 小时邮件到本地 SQLite 归档（~/.local/share/mail-skills/archive/mail.db）
-PYTHONPATH=src python3 -m mail_digest sync --hours 72
-
-# 查看所有邮箱最近 24 小时邮件（默认秒查本地归档，加 --fresh 先同步）
-PYTHONPATH=src python3 -m mail_digest list --hours 24 --fresh --json
-
-# 跨邮箱全文搜索本地归档（SQLite FTS5）
-PYTHONPATH=src python3 -m mail_digest search --query "关键词" --days 30 --json
-
-# 读取单封邮件完整正文并缓存到本地归档
-PYTHONPATH=src python3 -m mail_digest read --account qq --uid 12345 --json
-
-# 启动本地多邮箱归档浏览网页（http://127.0.0.1:8766）
-PYTHONPATH=src python3 -m mail_digest serve --port 8766
-```
-
-## 快速开始（先跑通 QQ 邮箱）
-
-### 1. 初始化配置文件
+### 1. 初始化本地配置
 
 ```bash
 PYTHONPATH=src python3 -m mail_digest init
 ```
 
-这会生成本地的 `config.toml` 和 `.env`（两者均已加入 `.gitignore`，不会提交到 Git）。
+这会从模板生成本地 `config.toml` 和 `.env`（两者均已加入 `.gitignore`，不会提交到 Git）。
 
-### 2. 获取 QQ 邮箱 IMAP 授权码
+### 2. 配置邮箱凭据（`.env` 与 `config.toml`）
 
-1. 登录网页版 [QQ 邮箱](https://mail.qq.com/)。
-2. 进入 **设置 -> 账户 -> POP3/IMAP/SMTP/Exchange/CardDAV/CalDAV 服务**。
-3. 开启 **IMAP/SMTP 服务**，按提示短信验证后获取 **16 位授权码**。
-4. 编辑 `.env`，填入：
+- **QQ 邮箱**：登录网页版 [QQ 邮箱](https://mail.qq.com/) ->「设置 -> 账户 -> 开启 IMAP/SMTP 服务」获取 **16 位授权码**，填入 `.env` 的 `QQ_MAIL_USER` 与 `QQ_MAIL_AUTH_CODE`。
+- **多个 Gmail**：Google 账号开启两步验证后，访问 `https://myaccount.google.com/apppasswords` 生成 **16 位应用专用密码**，在 `config.toml` 中配置多个 `[[accounts]]`（保证 `name` 不重复，如 `gmail_1`、`gmail_2`），并在 `.env` 中填入对应凭据。
+- **企业微信邮箱（IMAP）**：在企微邮箱设置中开启 IMAP 并生成客户端专用密码，取消 `config.toml` 中 `wecom` 注释即可。
 
-```env
-QQ_MAIL_USER=你的QQ号@qq.com
-QQ_MAIL_AUTH_CODE=你的16位授权码
-```
-
-### 3. 测试连接与试跑
+### 3. 测试连接与同步到本地归档
 
 ```bash
-# 测试 IMAP 连接
+# 测试所有已启用邮箱的 IMAP 连接
 PYTHONPATH=src python3 -m mail_digest test-conn
 
-# 演练模式：回溯最近 48 小时邮件，只打印不写状态/不发通知
-PYTHONPATH=src python3 -m mail_digest scan --lookback-hours 48 --dry-run
+# 同步最近 72 小时邮件到本地归档
+PYTHONPATH=src python3 -m mail_digest sync --hours 72
 
-# 正式扫描一次（会写入 data/state.json 和 reports/YYYY-MM-DD.md）
-PYTHONPATH=src python3 -m mail_digest scan
+# 同步今年（或指定日期起）全部邮件（支持断点续传，自动跳过已入档 UID）
+PYTHONPATH=src python3 -m mail_digest sync --since 2026-01-01 --limit 0
 ```
 
-### 4. 配置大模型智能判断（可选）
+### 4. 启动本地网页管理端
 
-未配置大模型时，工具会自动使用本地规则 + 未读状态兜底。  
-在 `.env` 中填入任意兼容 OpenAI 协议的模型接口即可开启 AI 分拣（支持 DeepSeek、OpenAI、Gemini OpenAI 兼容端点、本地 Ollama 等）：
-
-```env
-LLM_API_BASE=https://api.deepseek.com/v1
-LLM_API_KEY=sk-xxxx
-LLM_MODEL=deepseek-chat
+```bash
+PYTHONPATH=src python3 -m mail_digest serve --port 8766
 ```
 
-### 5. 安装 macOS 每日定时任务（launchd）
+启动后在浏览器打开 `http://127.0.0.1:8766`：
+- 账户直达：`http://127.0.0.1:8766/accounts/qq`、`http://127.0.0.1:8766/accounts/gmail_1`
+- 仅看未读：`http://127.0.0.1:8766/views/unread`
+- Agent 简报笔记：`http://127.0.0.1:8766/views/notes`
+
+## 挂载为全局 Agent Skill
+
+将本仓库软链接到全局技能目录（以 macOS 为例）：
+
+```bash
+ln -sfn "$(pwd)" ~/.agents/skills/mail-skills
+ln -sfn "$(pwd)" ~/.cursor/skills/mail-skills
+```
+
+之后在任意项目的 Gemini / Cursor 对话中，即可直接说：
+- 「帮我看看今天所有邮箱有没有需要关注的邮件」
+- 「帮我找最近 30 天某人发给我的邮件」
+- 「帮我整理最近 30 天重要邮件报告并保存到笔记」
+
+## 常用 CLI 命令一览
+
+```bash
+# 查看已配置账号及本地归档统计
+PYTHONPATH=src python3 -m mail_digest accounts --json
+
+# 查看最近邮件（默认秒读本地归档，加 --fresh 先回源同步）
+PYTHONPATH=src python3 -m mail_digest list --hours 24 --fresh --json
+
+# 跨邮箱全文搜索本地归档（SQLite FTS5 + 中文子串检索）
+PYTHONPATH=src python3 -m mail_digest search --query "关键词" --days 30 --json
+PYTHONPATH=src python3 -m mail_digest search --sender "关键词" --days 30 --json
+
+# 按 UID 只读查看单封邮件完整正文并缓存入档
+PYTHONPATH=src python3 -m mail_digest read --account qq --uid 12345 --json
+
+# 保存 / 查看 Agent 分析笔记（网页端 /views/notes 同步可见）
+PYTHONPATH=src python3 -m mail_digest note add --title "每日简报" --content "..."
+PYTHONPATH=src python3 -m mail_digest note list --json
+```
+
+## 可选：macOS 每日定时任务（`launchd`）
+
+如果需要每天定时自动扫描并输出 Markdown 报告（支持可选的 OpenAI 兼容大模型 API 与企业微信群机器人 Webhook）：
 
 ```bash
 # 默认每天 09:00 自动执行
@@ -85,9 +104,8 @@ LLM_MODEL=deepseek-chat
 ./scripts/install_launchd.sh uninstall
 ```
 
-## 后续扩展 Gmail / 企业微信邮箱
+## 开发与测试
 
-直接在 `config.toml` 中取消对应 `[[accounts]]` 注释、设为 `enabled = true`，并在 `.env` 中填入对应凭据即可：
-
-- **Gmail**：`imap.gmail.com:993` + Google 两步验证生成的 16 位 App Password。
-- **企业微信邮箱**：`imap.exmail.qq.com:993` + 客户端专用密码。
+```bash
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+```
