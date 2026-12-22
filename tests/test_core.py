@@ -3,7 +3,7 @@ from __future__ import annotations
 import email
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from mail_digest.analyzer import _extract_json_array, triage_emails
@@ -19,6 +19,7 @@ from mail_digest.providers.imap import (
 from mail_digest.report import AccountScanSummary, render_markdown_report, save_report
 from mail_digest.rules import apply_rules
 from mail_digest.state import StateStore
+from mail_digest.sync import _compute_auto_window_hours
 
 
 def _make_email(
@@ -229,6 +230,23 @@ class TestMailDigestCore(unittest.TestCase):
         self.assertIn('href="https://example.com"', clean)
         self.assertIn('target="_blank"', clean)
         self.assertIn('src="https://example.com/a.png"', clean)
+
+    def test_auto_window_expands_after_failure_or_sleep(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = MailArchive(Path(tmp) / "archive")
+            now = datetime.now().astimezone()
+
+            # Normal 1h cycle (last ok 55 min ago) -> 2h window
+            t_ok = now - timedelta(minutes=55)
+            archive.record_sync_run("qq", "QQ", "INBOX", t_ok, t_ok, 1, 0, "ok")
+            self.assertEqual(_compute_auto_window_hours(archive, "qq", now, base_hours=1), 2)
+
+            # Previous run failed, last ok was 2h ago -> 3h window
+            t_ok2 = now - timedelta(hours=2)
+            t_err = now - timedelta(hours=1)
+            archive.record_sync_run("gmail_1", "G1", "INBOX", t_ok2, t_ok2, 1, 0, "ok")
+            archive.record_sync_run("gmail_1", "G1", "INBOX", t_err, t_err, 0, 0, "error", "timeout")
+            self.assertEqual(_compute_auto_window_hours(archive, "gmail_1", now, base_hours=1), 3)
 
 
 if __name__ == "__main__":

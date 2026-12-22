@@ -31,7 +31,7 @@ def send_macos_notification(title: str, subtitle: str, message: str) -> None:
         print(f"[warn] macOS 系统通知发送失败: {exc}", file=sys.stderr)
 
 
-def send_wecom_webhook(webhook_url: str, markdown_content: str) -> None:
+def send_wecom_webhook(webhook_url: str, markdown_content: str) -> bool:
     payload = {
         "msgtype": "markdown",
         "markdown": {"content": markdown_content},
@@ -44,9 +44,47 @@ def send_wecom_webhook(webhook_url: str, markdown_content: str) -> None:
     )
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
-            resp.read()
-    except (urllib.error.URLError, TimeoutError) as exc:
+            body = json.loads(resp.read().decode("utf-8"))
+            if body.get("errcode", 0) != 0:
+                print(f"[warn] 企业微信 Webhook 返回错误: {body}", file=sys.stderr)
+                return False
+            return True
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
         print(f"[warn] 企业微信 Webhook 推送失败: {exc}", file=sys.stderr)
+        return False
+
+
+def format_new_mail_wecom_markdown(
+    run_time: datetime,
+    sync_results: list[object],
+    web_base_url: str = "http://127.0.0.1:8766",
+    max_items: int = 12,
+) -> str:
+    total_new = sum(getattr(r, "new_count", 0) for r in sync_results)
+    lines = [
+        f"## 收到 {total_new} 封新邮件 ({run_time.strftime('%m-%d %H:%M')})",
+    ]
+    shown = 0
+    for r in sync_results:
+        msgs = getattr(r, "new_messages", []) or []
+        if not msgs:
+            continue
+        acc_display = getattr(r, "account_email", "") or getattr(r, "account_label", "")
+        lines.append("")
+        lines.append(f"**{acc_display}**（{len(msgs)} 封）")
+        msgs_sorted = sorted(msgs, key=lambda m: m.received_at, reverse=True)
+        for m in msgs_sorted:
+            if shown >= max_items:
+                break
+            sender = m.sender_name or m.sender_email or "未知"
+            t_str = m.received_at.strftime("%H:%M")
+            url = f"{web_base_url.rstrip('/')}/accounts/{m.account_name}/uid/{m.uid}"
+            lines.append(f"- [{m.subject}]({url}) — {sender} ({t_str})")
+            shown += 1
+    if total_new > shown:
+        lines.append("")
+        lines.append(f"其余 {total_new - shown} 封可在本地页面查看：{web_base_url}")
+    return "\n".join(lines)
 
 
 def dispatch_notifications(

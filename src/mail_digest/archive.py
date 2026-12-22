@@ -442,6 +442,26 @@ class MailArchive:
 
         return [_row_to_dict(r, include_html=False) for r in rows], total
 
+    def last_ok_sync_time(self, account_name: str) -> datetime | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT finished_at FROM sync_runs
+                WHERE account_name = ? AND status = 'ok'
+                ORDER BY id DESC LIMIT 1
+                """,
+                (account_name,),
+            ).fetchone()
+        if not row or not row["finished_at"]:
+            return None
+        local_tz = datetime.now().astimezone().tzinfo
+        try:
+            return datetime.strptime(str(row["finished_at"]), "%Y-%m-%d %H:%M:%S").replace(
+                tzinfo=local_tz
+            )
+        except ValueError:
+            return None
+
     def get_existing_uids(self, account_name: str, folder: str) -> set[int]:
         with self._connect() as conn:
             rows = conn.execute(

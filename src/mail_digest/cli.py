@@ -12,7 +12,11 @@ from .analyzer import triage_emails
 from .archive import MailArchive
 from .config import load_config
 from .models import AccountConfig, EmailMessage
-from .notifier import dispatch_notifications
+from .notifier import (
+    dispatch_notifications,
+    format_new_mail_wecom_markdown,
+    send_wecom_webhook,
+)
 from .providers import create_provider
 from .report import AccountScanSummary, render_markdown_report, save_report
 from .state import FolderCursor, StateStore
@@ -166,9 +170,21 @@ def cmd_sync(args: argparse.Namespace) -> int:
         hours=args.hours,
         since_dt=since_dt,
         max_emails=args.limit,
-        skip_existing=bool(args.skip_existing or args.since),
+        skip_existing=bool(args.skip_existing or args.since or args.auto_window),
         show_progress=not args.json,
+        auto_window=bool(args.auto_window),
     )
+
+    total_new = sum(r.new_count for r in results)
+    notified = False
+    if args.notify and total_new > 0 and cfg.notify.wecom_webhook_url:
+        md = format_new_mail_wecom_markdown(
+            datetime.now().astimezone(),
+            results,
+            web_base_url=args.web_url,
+        )
+        notified = send_wecom_webhook(cfg.notify.wecom_webhook_url, md)
+
     if args.json:
         print(
             json.dumps(
@@ -176,6 +192,9 @@ def cmd_sync(args: argparse.Namespace) -> int:
                     "archive_db": str(archive.db_path),
                     "hours": args.hours,
                     "since": args.since or "",
+                    "auto_window": bool(args.auto_window),
+                    "total_new": total_new,
+                    "notified": notified,
                     "results": [r.to_dict() for r in results],
                 },
                 ensure_ascii=False,
@@ -185,9 +204,14 @@ def cmd_sync(args: argparse.Namespace) -> int:
     else:
         for r in results:
             if r.status == "ok":
-                print(f"[OK] {r.account_label} ({r.account}): 拉取 {r.fetched_count} 封，新增入档 {r.new_count} 封")
+                print(
+                    f"[OK] {r.account_email or r.account_label} ({r.account}, 窗口 {r.lookback_hours}h): "
+                    f"拉取 {r.fetched_count} 封，新增入档 {r.new_count} 封"
+                )
             else:
-                print(f"[FAIL] {r.account_label} ({r.account}): {r.error}", file=sys.stderr)
+                print(f"[FAIL] {r.account_email or r.account_label} ({r.account}): {r.error}", file=sys.stderr)
+        if args.notify and total_new > 0:
+            print(f"[notify] 企业微信推送{'成功' if notified else '失败'}（共 {total_new} 封新邮件）")
     return 0
 
 
@@ -525,6 +549,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_sync.add_argument("--since", help="从指定日期开始同步（格式 YYYY-MM-DD，自动跳过已入档 UID，支持断点续传）")
     p_sync.add_argument("--limit", type=int, default=50, help="每个邮箱最多拉取条数（0 表示不限制，默认: 50）")
     p_sync.add_argument("--skip-existing", action="store_true", help="跳过本地归档中已存在的 UID")
+    p_sync.add_argument(
+        "--auto-window",
+        action="store_true",
+        help="根据上次成功同步时间自动计算回溯窗口（上次失败或休眠后自动拉长窗口补抓）",
+    )
+    p_sync.add_argument("--notify", action="store_true", help="如有新增入档邮件，推送企业微信 Webhook 通知")
+    p_sync.add_argument("--web-url", default="http://127.0.0.1:8766", help="通知中附带的本地网页地址")
     p_sync.add_argument("--json", action="store_true", help="输出 JSON 格式")
     p_sync.set_defaults(func=cmd_sync)
 

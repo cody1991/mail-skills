@@ -7,8 +7,7 @@ PLIST_PATH="$HOME/Library/LaunchAgents/${LABEL}.plist"
 LOG_DIR="${PROJECT_DIR}/logs"
 PYTHON_BIN="$(command -v python3)"
 
-HOUR=9
-MINUTE=0
+INTERVAL=3600
 ACTION="install"
 
 while [[ $# -gt 0 ]]; do
@@ -17,17 +16,13 @@ while [[ $# -gt 0 ]]; do
       ACTION="uninstall"
       shift
       ;;
-    --hour)
-      HOUR="$2"
-      shift 2
-      ;;
-    --minute)
-      MINUTE="$2"
+    --interval)
+      INTERVAL="$2"
       shift 2
       ;;
     *)
       echo "未知参数: $1"
-      echo "用法: $0 [--hour 9] [--minute 0] | uninstall"
+      echo "用法: $0 [--interval 3600] | uninstall"
       exit 1
       ;;
   esac
@@ -54,7 +49,13 @@ cat > "$PLIST_PATH" <<EOF
     <string>${PYTHON_BIN}</string>
     <string>-m</string>
     <string>mail_digest</string>
-    <string>scan</string>
+    <string>sync</string>
+    <string>--hours</string>
+    <string>1</string>
+    <string>--auto-window</string>
+    <string>--notify</string>
+    <string>--limit</string>
+    <string>100</string>
   </array>
   <key>WorkingDirectory</key>
   <string>${PROJECT_DIR}</string>
@@ -65,13 +66,10 @@ cat > "$PLIST_PATH" <<EOF
     <key>PYTHONIOENCODING</key>
     <string>utf-8</string>
   </dict>
-  <key>StartCalendarInterval</key>
-  <dict>
-    <key>Hour</key>
-    <integer>${HOUR}</integer>
-    <key>Minute</key>
-    <integer>${MINUTE}</integer>
-  </dict>
+  <key>StartInterval</key>
+  <integer>${INTERVAL}</integer>
+  <key>RunAtLoad</key>
+  <false/>
   <key>StandardOutPath</key>
   <string>${LOG_DIR}/launchd.out.log</string>
   <key>StandardErrorPath</key>
@@ -83,6 +81,6 @@ EOF
 launchctl bootout "gui/$(id -u)" "$PLIST_PATH" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST_PATH"
 
-printf "已安装每日定时任务 (%02d:%02d): %s\n" "$HOUR" "$MINUTE" "$PLIST_PATH"
+echo "已安装定时同步通知任务（每 ${INTERVAL} 秒运行一次）: ${PLIST_PATH}"
 echo "立即手动触发一次测试: launchctl kickstart -k gui/$(id -u)/${LABEL}"
 echo "查看日志: tail -f ${LOG_DIR}/launchd.out.log ${LOG_DIR}/launchd.err.log"
