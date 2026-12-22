@@ -111,15 +111,6 @@ folders = ["INBOX"]
 # password = "${GMAIL_2_APP_PASSWORD}"
 # folders = ["INBOX"]
 
-# 后续接入公司 Microsoft 365 / Exchange 邮箱（通过 macOS 自带 Mail.app 只读读取）
-# [[accounts]]
-# name = "work_m365"
-# label = "公司邮箱(M365)"
-# provider = "apple_mail"
-# enabled = false
-# username = "your_name@company.com"
-# folders = ["收件箱"]
-
 # 后续接入企业微信邮箱 IMAP 时取消注释
 # [[accounts]]
 # name = "wecom"

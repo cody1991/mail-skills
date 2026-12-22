@@ -1,6 +1,6 @@
 # Mail Digest / Mail Skills — 多邮箱只读查询与关注度分拣
 
-零外部依赖（纯 Python 3.11+ 标准库）的多邮箱只读工具与 Agent Skill。支持统一读取 **QQ 邮箱、多个 Gmail、公司 Microsoft 365 / Exchange（通过 macOS Mail.app）、企业微信邮箱**等，严格不修改原始已读/未读状态。
+零外部依赖（纯 Python 3.11+ 标准库）的多邮箱只读工具与 Agent Skill。支持统一通过 IMAP 只读读取 **QQ 邮箱、多个 Gmail、企业微信邮箱**等，严格不修改原始已读/未读状态。
 
 既可以作为 **全局 Agent Skill**（已软链接到 `~/.agents/skills/mail-skills` 和 `~/.cursor/skills/mail-skills`）直接由 Gemini / Cursor 等对话调用（无需额外配置 LLM API），也可以搭配 `launchd` 作为每日定时扫描脚本。
 
