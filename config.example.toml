@@ -1,0 +1,132 @@
+# ==========================================
+# Mail Digest 配置文件
+# 复制为 config.toml 并配合 .env 使用
+# 支持 ${ENV_VAR} 占位符自动读取环境变量
+# ==========================================
+
+[general]
+# 首次扫描或无历史游标时，回溯多少小时内的邮件
+lookback_hours = 24
+# 每个邮箱单次最多拉取的邮件数
+max_emails_per_account = 50
+# 正文截断长度（用于展示和喂给大模型，避免超长）
+body_preview_chars = 1200
+# 报告与状态文件路径
+report_dir = "reports"
+state_file = "data/state.json"
+
+[llm]
+# 设为 true 且配置了 api_key / model 时启用 AI 重要度判断；否则使用本地规则模式
+enabled = true
+api_base = "${LLM_API_BASE}"
+api_key = "${LLM_API_KEY}"
+model = "${LLM_MODEL}"
+timeout_seconds = 30
+# 你的个人关注点，会注入给大模型作为判断依据
+user_context = "关注需要回复的工作/个人邮件、账单与付款提醒、安全告警、重要审批或截止日期；忽略广告、营销推广、常规验证码、纯订阅资讯。"
+
+[rules]
+# 命中以下发件人（子串匹配，不区分大小写）直接标为高优关注
+vip_senders = [
+  # "boss@company.com",
+  # "@bank.com",
+]
+# 命中以下主题关键词直接标为高优关注
+vip_keywords = [
+  "账单",
+  "逾期",
+  "发票",
+  "异常登录",
+  "安全提醒",
+  "截止",
+  "紧急",
+  "urgent",
+  "action required",
+]
+# 命中以下发件人直接忽略（不送大模型，省 token）
+ignore_senders = [
+  "noreply@edm.",
+  "newsletter@",
+  "marketing@",
+]
+# 命中以下主题关键词直接忽略
+ignore_keywords = [
+  "验证码",
+  "verification code",
+  "退订",
+  "unsubscribe",
+  "限时优惠",
+  "双十一",
+  "促销",
+]
+
+[notify]
+# 是否在 macOS 上弹出系统通知（仅当存在「需关注」邮件时弹出）
+macos_notification = true
+# 企业微信群机器人 Webhook（留空则不推送）
+wecom_webhook_url = "${WECOM_WEBHOOK_URL}"
+# 仅在有「需关注(high)」邮件时推送外部通知，避免每天打扰
+only_notify_when_attention_needed = true
+
+# ==========================================
+# 邮箱账号列表（可自由扩展多个邮箱）
+# ==========================================
+
+[[accounts]]
+name = "qq"
+label = "QQ邮箱"
+provider = "imap"
+enabled = true
+host = "imap.qq.com"
+port = 993
+use_ssl = true
+username = "${QQ_MAIL_USER}"
+password = "${QQ_MAIL_AUTH_CODE}"
+folders = ["INBOX"]
+
+# 后续接入 Gmail 时取消注释（支持多个 Gmail，保证 name 不重复即可）
+# [[accounts]]
+# name = "gmail_1"
+# label = "Gmail-1"
+# provider = "imap"
+# enabled = false
+# host = "imap.gmail.com"
+# port = 993
+# use_ssl = true
+# username = "${GMAIL_1_USER}"
+# password = "${GMAIL_1_APP_PASSWORD}"
+# folders = ["INBOX"]
+#
+# [[accounts]]
+# name = "gmail_2"
+# label = "Gmail-2"
+# provider = "imap"
+# enabled = false
+# host = "imap.gmail.com"
+# port = 993
+# use_ssl = true
+# username = "${GMAIL_2_USER}"
+# password = "${GMAIL_2_APP_PASSWORD}"
+# folders = ["INBOX"]
+
+# 后续接入公司 Microsoft 365 / Exchange 邮箱（通过 macOS 自带 Mail.app 只读读取）
+# [[accounts]]
+# name = "work_m365"
+# label = "公司邮箱(M365)"
+# provider = "apple_mail"
+# enabled = false
+# username = "your_name@company.com"
+# folders = ["收件箱"]
+
+# 后续接入企业微信邮箱 IMAP 时取消注释
+# [[accounts]]
+# name = "wecom"
+# label = "企业微信邮箱"
+# provider = "imap"
+# enabled = false
+# host = "imap.exmail.qq.com"
+# port = 993
+# use_ssl = true
+# username = "${WECOM_MAIL_USER}"
+# password = "${WECOM_MAIL_PASSWORD}"
+# folders = ["INBOX"]

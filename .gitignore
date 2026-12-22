@@ -1,0 +1,16 @@
+# Secrets & local config
+.env
+config.toml
+
+# Runtime state, reports & logs
+data/
+reports/
+logs/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.DS_Store

@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import email
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+from mail_digest.analyzer import _extract_json_array, triage_emails
+from mail_digest.config import load_config
+from mail_digest.models import EmailMessage, LLMConfig, RulesConfig
+from mail_digest.providers.imap import (
+    decode_mime_header,
+    extract_body_snippet,
+    html_to_text,
+)
+from mail_digest.report import AccountScanSummary, render_markdown_report, save_report
+from mail_digest.rules import apply_rules
+from mail_digest.state import StateStore
+
+
+def _make_email(
+    subject: str = "测试邮件",
+    sender_email: str = "alice@example.com",
+    sender_name: str = "Alice",
+    snippet: str = "这是一封测试邮件正文。",
+    is_unread: bool = True,
+) -> EmailMessage:
+    return EmailMessage(
+        account_name="qq",
+        account_label="QQ邮箱",
+        folder="INBOX",
+        uid=101,
+        message_id="<101@example.com>",
+        subject=subject,
+        sender_name=sender_name,
+        sender_email=sender_email,
+        received_at=datetime(2026, 12, 22, 9, 0, tzinfo=timezone.utc),
+        snippet=snippet,
+        is_unread=is_unread,
+    )
+
+
+class TestMailDigestCore(unittest.TestCase):
+    def test_decode_mime_header_gb2312_and_utf8(self) -> None:
+        raw_utf8 = "=?UTF-8?B?5rWL6K+V5Li76aKY?="  # 测试主题
+        self.assertEqual(decode_mime_header(raw_utf8), "测试主题")
+
+        gb_bytes = "账单提醒".encode("gb18030")
+        import base64
+
+        raw_gb = f"=?gb2312?B?{base64.b64encode(gb_bytes).decode('ascii')}?="
+        self.assertEqual(decode_mime_header(raw_gb), "账单提醒")
+
+    def test_html_to_text_and_snippet(self) -> None:
+        raw = (
+            b"From: test@qq.com\r\n"
+            b"Subject: HTML Test\r\n"
+            b"Content-Type: text/html; charset=utf-8\r\n\r\n"
+            b"<html><head><style>body{color:red;}</style></head>"
+            b"<body><p>Hello&nbsp;World</p><div>\xe4\xbd\xa0\xe5\xa5\xbd</div></body></html>"
+        )
+        msg = email.message_from_bytes(raw)
+        snippet = extract_body_snippet(msg, 100)
+        self.assertIn("Hello", snippet)
+        self.assertIn("你好", snippet)
+        self.assertNotIn("color:red", snippet)
+
+        self.assertEqual(html_to_text("<script>alert(1)</script><p>Line 1</p><p>Line 2</p>"), "Line 1\nLine 2")
+
+    def test_rules_vip_and_ignore(self) -> None:
+        rules = RulesConfig(
+            vip_senders=["boss@company.com"],
+            vip_keywords=["账单", "urgent"],
+            ignore_senders=["newsletter@"],
+            ignore_keywords=["验证码"],
+        )
+
+        r1 = apply_rules(_make_email(subject="12月信用卡账单"), rules)
+        self.assertIsNotNone(r1)
+        assert r1 is not None
+        self.assertEqual(r1.priority, "high")
+        self.assertTrue(r1.needs_attention)
+
+        r2 = apply_rules(_make_email(subject="您的登录验证码是 123456"), rules)
+        self.assertIsNotNone(r2)
+        assert r2 is not None
+        self.assertEqual(r2.priority, "low")
+        self.assertFalse(r2.needs_attention)
+
+        r3 = apply_rules(_make_email(subject="周末一起吃饭吗"), rules)
+        self.assertIsNone(r3)
+
+    def test_triage_fallback_without_llm(self) -> None:
+        rules = RulesConfig(vip_keywords=["发票"], ignore_keywords=["验证码"])
+        llm = LLMConfig(enabled=True, api_base="", api_key="", model="")
+        emails = [
+            _make_email(subject="电子发票开具成功"),
+            _make_email(subject="您的验证码 8888"),
+            _make_email(subject="项目同步会议纪要", is_unread=True),
+        ]
+        results = triage_emails(emails, rules, llm)
+        self.assertEqual(len(results), 3)
+        by_subj = {r.email.subject: r for r in results}
+        self.assertEqual(by_subj["电子发票开具成功"].priority, "high")
+        self.assertEqual(by_subj["您的验证码 8888"].priority, "low")
+        self.assertEqual(by_subj["项目同步会议纪要"].priority, "medium")
+        self.assertEqual(by_subj["项目同步会议纪要"].source, "fallback")
+
+    def test_extract_json_array_with_fences(self) -> None:
+        raw = '```json\n[{"id": "m0", "priority": "high", "needs_attention": true}]\n```'
+        parsed = _extract_json_array(raw)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["id"], "m0")
+
+    def test_state_store_persistence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            store = StateStore(path)
+            self.assertEqual(store.get_cursor("qq", "INBOX").last_uid, 0)
+
+            store.update_cursor("qq", "INBOX", "12345", 999)
+            store.save()
+
+            store2 = StateStore(path)
+            cur = store2.get_cursor("qq", "INBOX")
+            self.assertEqual(cur.uidvalidity, "12345")
+            self.assertEqual(cur.last_uid, 999)
+
+    def test_load_config_and_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            (tmp_path / ".env").write_text(
+                "QQ_MAIL_USER=12345@qq.com\nQQ_MAIL_AUTH_CODE=secret16\n",
+                encoding="utf-8",
+            )
+            cfg_src = Path(__file__).resolve().parent.parent / "config.example.toml"
+            cfg_dst = tmp_path / "config.toml"
+            cfg_dst.write_text(cfg_src.read_text(encoding="utf-8"), encoding="utf-8")
+
+            cfg = load_config(cfg_dst)
+            self.assertEqual(len(cfg.accounts), 1)
+            self.assertEqual(cfg.accounts[0].username, "12345@qq.com")
+            self.assertEqual(cfg.accounts[0].password, "secret16")
+
+            run_time = datetime(2026, 12, 22, 9, 0, tzinfo=timezone.utc)
+            results = triage_emails(
+                [_make_email(subject="12月账单")],
+                cfg.rules,
+                LLMConfig(enabled=False),
+            )
+            md = render_markdown_report(
+                run_time,
+                [AccountScanSummary(account_name="qq", account_label="QQ邮箱", fetched_count=1)],
+                results,
+            )
+            self.assertIn("需要关注", md)
+            self.assertIn("12月账单", md)
+
+            saved = save_report(tmp_path / "reports", run_time, md)
+            self.assertTrue(saved.is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()
