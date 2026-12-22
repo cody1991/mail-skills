@@ -273,10 +273,6 @@
           <span class="nav-item-left"><span class="dot" style="background:#4f46e5"></span><span class="nav-item-name">全部邮件</span></span>
           <span class="count-pill" id="totalCount">0</span>
         </button>
-        <button class="nav-item" data-view="high">
-          <span class="nav-item-left"><span class="dot" style="background:#dc2626"></span><span class="nav-item-name">需要关注</span></span>
-          <span class="count-pill high" id="highCount">0</span>
-        </button>
         <button class="nav-item" data-view="unread">
           <span class="nav-item-left"><span class="dot" style="background:#0284c7"></span><span class="nav-item-name">仅看未读</span></span>
           <span class="count-pill" id="unreadCount">0</span>
@@ -478,7 +474,6 @@ async function loadOverview() {
   const data = await api("/api/overview");
   state.accounts = data.accounts || [];
   document.getElementById("totalCount").textContent = data.total_messages || 0;
-  document.getElementById("highCount").textContent = data.total_high || 0;
   document.getElementById("unreadCount").textContent = data.total_unread || 0;
   document.getElementById("notesCount").textContent = data.notes_count || 0;
 

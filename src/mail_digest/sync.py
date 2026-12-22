@@ -69,7 +69,7 @@ def sync_accounts(
     hours: int = 72,
     since_dt: datetime | None = None,
     max_emails: int | None = None,
-    apply_local_rules: bool = True,
+    apply_local_rules: bool = False,
     skip_existing: bool = False,
     show_progress: bool = False,
 ) -> list[SyncAccountResult]:
