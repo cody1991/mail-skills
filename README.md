@@ -1,10 +1,10 @@
 # Mail Skills — 多邮箱本地归档、网页浏览与 Agent Skill
 
-零外部依赖（纯 Python 3.11+ 标准库）的多邮箱管理工具。支持通过 IMAP 统一同步 **QQ 邮箱、多个 Gmail、企业微信邮箱**等到本地 SQLite + FTS5 归档库，配套**零构建本地网页端**和 **全局 Agent Skill**（供 Gemini / Cursor / Claude Code 等直接对话调用，无需额外配置外部 LLM API）。
+零外部依赖（纯 Python 3.11+ 标准库）的多邮箱管理工具。支持通过 IMAP 统一同步 **QQ 邮箱、多个 Gmail 以及其他支持 IMAP 的邮箱**到本地 SQLite + FTS5 归档库，配套**零构建本地网页端**和 **全局 Agent Skill**（供 Gemini / Cursor / Claude Code 等直接对话调用，无需额外配置外部 LLM API）。
 
 ## 核心特性
 
-- **纯 IMAP 统一接入**：支持同时配置多个 Gmail、QQ 邮箱、企业微信邮箱等；同步与阅读默认严格只读（`readonly=True` + `BODY.PEEK[]`），不破坏原邮箱已读/未读状态。
+- **纯 IMAP 统一接入**：支持同时配置 QQ 邮箱、多个 Gmail 以及任意标准 IMAP 邮箱（163 / iCloud / Fastmail 等）；同步与阅读默认严格只读（`readonly=True` + `BODY.PEEK[]`），不破坏原邮箱已读/未读状态。
 - **本地统一归档（仓库外存储）**：默认归档到 `~/.local/share/mail-skills/archive/mail.db`（SQLite + FTS5 全文检索），与代码仓库完全隔离；支持按批（25 封/批）高速拉取与 `--since YYYY-MM-DD` 断点续传。
 - **零构建本地网页管理端（`serve`）**：
   - 仅监听 `127.0.0.1`，左侧按全部 / 仅看未读 / Agent 简报笔记 / 各邮箱账户（含具体邮箱地址与色点）切换。
@@ -28,7 +28,7 @@ PYTHONPATH=src python3 -m mail_digest init
 
 - **QQ 邮箱**：登录网页版 [QQ 邮箱](https://mail.qq.com/) ->「设置 -> 账户 -> 开启 IMAP/SMTP 服务」获取 **16 位授权码**，填入 `.env` 的 `QQ_MAIL_USER` 与 `QQ_MAIL_AUTH_CODE`。
 - **多个 Gmail**：Google 账号开启两步验证后，访问 `https://myaccount.google.com/apppasswords` 生成 **16 位应用专用密码**，在 `config.toml` 中配置多个 `[[accounts]]`（保证 `name` 不重复，如 `gmail_1`、`gmail_2`），并在 `.env` 中填入对应凭据。
-- **企业微信邮箱（IMAP）**：在企微邮箱设置中开启 IMAP 并生成客户端专用密码，取消 `config.toml` 中 `wecom` 注释即可。
+- **其他标准 IMAP 邮箱**：按同样格式在 `config.toml` 中新增一个 `[[accounts]]` 块，填好 `host` / `port` / `username` / `password` 即可。
 
 ### 3. 测试连接与同步到本地归档
 

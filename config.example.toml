@@ -111,15 +111,15 @@ folders = ["INBOX"]
 # password = "${GMAIL_2_APP_PASSWORD}"
 # folders = ["INBOX"]
 
-# 后续接入企业微信邮箱 IMAP 时取消注释
+# 可继续按相同格式添加任意标准 IMAP 邮箱（如 163 / iCloud / Fastmail 等）
 # [[accounts]]
-# name = "wecom"
-# label = "企业微信邮箱"
+# name = "other_imap"
+# label = "其他IMAP邮箱"
 # provider = "imap"
 # enabled = false
-# host = "imap.exmail.qq.com"
+# host = "imap.example.com"
 # port = 993
 # use_ssl = true
-# username = "${WECOM_MAIL_USER}"
-# password = "${WECOM_MAIL_PASSWORD}"
+# username = "${OTHER_MAIL_USER}"
+# password = "${OTHER_MAIL_PASSWORD}"
 # folders = ["INBOX"]
