@@ -726,12 +726,9 @@ function renderDetail(m) {
   toolbar.innerHTML = `
     <div class="toolbar-group">
       <button class="btn" id="toggleReadBtn">${m.is_unread ? "标为已读（同步邮箱）" : "标为未读（同步邮箱）"}</button>
-      ${m.priority === "high" && m.triage_status !== "done"
+      ${m.priority === "high"
         ? `<button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, '', 'open')">取消关注</button>`
         : `<button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, 'high', 'open')">★ 加入我的关注</button>`}
-      ${m.triage_status === "done"
-        ? `<button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, '${esc(m.priority || "")}', 'open')">重新打开</button>`
-        : `<button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, '${esc(m.priority || "high")}', 'done')">标为已处理</button>`}
     </div>
     <div class="toolbar-group">
       ${modeToggleHtml}
