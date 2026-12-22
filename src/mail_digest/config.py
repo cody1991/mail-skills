@@ -66,6 +66,9 @@ def load_config(config_path: Path, env_path: Path | None = None) -> AppConfig:
         body_preview_chars=int(general_raw.get("body_preview_chars", 1200)),
         report_dir=str(general_raw.get("report_dir", "reports")),
         state_file=str(general_raw.get("state_file", "data/state.json")),
+        archive_dir=str(
+            general_raw.get("archive_dir", "~/.local/share/mail-skills/archive")
+        ),
     )
 
     llm_raw = data.get("llm", {})

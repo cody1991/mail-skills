@@ -14,6 +14,8 @@ body_preview_chars = 1200
 # 报告与状态文件路径
 report_dir = "reports"
 state_file = "data/state.json"
+# 本地统一归档目录（SQLite + FTS5，位于仓库外，不进 Git）
+archive_dir = "~/.local/share/mail-skills/archive"
 
 [llm]
 # 设为 true 且配置了 api_key / model 时启用 AI 重要度判断；否则使用本地规则模式

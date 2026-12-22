@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Mail Archive — 多邮箱本地归档</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --surface-hover: #f1f5f9;
+    --surface-active: #eef2ff;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --text-muted: #64748b;
+    --text-subtle: #94a3b8;
+    --accent: #4f46e5;
+    --accent-hover: #4338ca;
+    --high: #dc2626;
+    --high-bg: #fef2f2;
+    --medium: #d97706;
+    --medium-bg: #fffbeb;
+    --low: #64748b;
+    --low-bg: #f1f5f9;
+    --ok: #16a34a;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", sans-serif;
+    background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.5;
+  }
+  .app {
+    display: grid;
+    grid-template-columns: 240px 380px 1fr;
+    height: 100vh;
+    overflow: hidden;
+  }
+  /* Sidebar */
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    padding: 16px 12px; gap: 16px;
+    overflow-y: auto;
+  }
+  .brand {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 4px 8px;
+  }
+  .brand-title { font-weight: 700; font-size: 16px; letter-spacing: -0.01em; }
+  .brand-badge {
+    font-size: 11px; color: var(--accent); background: var(--surface-active);
+    padding: 2px 7px; border-radius: 999px; font-weight: 600;
+  }
+  .nav-section-title {
+    font-size: 11px; font-weight: 600; text-transform: uppercase;
+    color: var(--text-subtle); padding: 0 10px; margin-bottom: 6px; letter-spacing: 0.04em;
+  }
+  .nav-list { display: flex; flex-direction: column; gap: 2px; }
+  .nav-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 10px; border-radius: 8px; cursor: pointer;
+    border: none; background: transparent; width: 100%; text-align: left;
+    color: var(--text); font-size: 13.5px; transition: background 0.12s;
+  }
+  .nav-item:hover { background: var(--surface-hover); }
+  .nav-item.active { background: var(--surface-active); color: var(--accent); font-weight: 600; }
+  .nav-item-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .nav-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .count-pill {
+    font-size: 11.5px; color: var(--text-muted); background: var(--bg);
+    padding: 1px 7px; border-radius: 999px; font-weight: 500;
+  }
+  .nav-item.active .count-pill { background: #e0e7ff; color: var(--accent); }
+  .count-pill.high { background: var(--high-bg); color: var(--high); font-weight: 600; }
+  .sync-box {
+    margin-top: auto; padding: 10px; border-radius: var(--radius);
+    background: var(--bg); border: 1px solid var(--border);
+    font-size: 12px; color: var(--text-muted);
+  }
+  .sync-row { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; }
+  .sync-ok { color: var(--ok); }
+  .sync-err { color: var(--high); }
+
+  /* Middle list pane */
+  .list-pane {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .list-header {
+    padding: 12px; border-bottom: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .toolbar-row { display: flex; gap: 8px; align-items: center; }
+  .search-input {
+    flex: 1; padding: 8px 12px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--bg);
+    font-size: 13.5px; color: var(--text); outline: none;
+  }
+  .search-input:focus { border-color: var(--accent); background: #fff; }
+  .btn {
+    padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: #fff; color: var(--text); font-size: 13px; font-weight: 500;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    transition: all 0.12s; white-space: nowrap;
+  }
+  .btn:hover { background: var(--surface-hover); }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn-primary {
+    background: var(--accent); color: #fff; border-color: var(--accent);
+  }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .filter-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip {
+    padding: 4px 10px; border-radius: 999px; font-size: 12px;
+    border: 1px solid var(--border); background: #fff; color: var(--text-muted);
+    cursor: pointer;
+  }
+  .chip.active { background: var(--text); color: #fff; border-color: var(--text); }
+  .list-meta {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 12px; color: var(--text-muted); padding: 0 2px;
+  }
+  .msg-list { flex: 1; overflow-y: auto; }
+  .msg-card {
+    padding: 12px 14px; border-bottom: 1px solid var(--border);
+    cursor: pointer; transition: background 0.1s;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .msg-card:hover { background: var(--surface-hover); }
+  .msg-card.active { background: var(--surface-active); }
+  .msg-card-top {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .msg-sender {
+    font-size: 13px; font-weight: 500; color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .msg-card.unread .msg-sender,
+  .msg-card.unread .msg-subject { font-weight: 700; }
+  .unread-dot {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex-shrink: 0;
+  }
+  .msg-time { font-size: 11.5px; color: var(--text-subtle); flex-shrink: 0; }
+  .msg-subject {
+    font-size: 13.5px; color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .msg-preview {
+    font-size: 12.5px; color: var(--text-muted);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .msg-tags { display: flex; gap: 6px; align-items: center; margin-top: 2px; flex-wrap: wrap; }
+  .tag {
+    font-size: 11px; padding: 1px 7px; border-radius: 999px; font-weight: 500;
+  }
+  .tag-account { background: #f1f5f9; color: #334155; }
+  .tag-high { background: var(--high-bg); color: var(--high); }
+  .tag-medium { background: var(--medium-bg); color: var(--medium); }
+  .tag-low { background: var(--low-bg); color: var(--low); }
+  .tag-done { background: #dcfce7; color: #15803d; }
+
+  /* Detail pane */
+  .detail-pane {
+    background: var(--bg);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .detail-scroll {
+    flex: 1; overflow-y: auto; padding: 24px 28px;
+  }
+  .detail-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 24px 28px; max-width: 900px;
+  }
+  .detail-subject { font-size: 20px; font-weight: 700; margin: 0 0 12px 0; line-height: 1.35; }
+  .detail-meta {
+    display: flex; flex-wrap: wrap; gap: 8px 18px;
+    font-size: 13px; color: var(--text-muted);
+    padding-bottom: 14px; border-bottom: 1px solid var(--border);
+  }
+  .detail-actions {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    padding: 12px 0; border-bottom: 1px solid var(--border);
+  }
+  .triage-banner {
+    margin-top: 14px; padding: 12px 14px; border-radius: 10px;
+    background: #f8fafc; border: 1px solid var(--border);
+    font-size: 13px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .triage-banner.high { background: var(--high-bg); border-color: #fecaca; }
+  .triage-banner.medium { background: var(--medium-bg); border-color: #fde68a; }
+  .detail-body {
+    margin-top: 18px; white-space: pre-wrap; word-break: break-word;
+    font-size: 14px; line-height: 1.7; color: #1e293b;
+  }
+  .empty-state {
+    height: 100%; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; color: var(--text-muted);
+    padding: 40px; text-align: center; gap: 10px;
+  }
+  .note-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px 20px; margin-bottom: 14px; max-width: 900px;
+  }
+  .note-title { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+  .note-meta { font-size: 12px; color: var(--text-subtle); margin-bottom: 10px; }
+  .note-body { white-space: pre-wrap; font-size: 13.5px; line-height: 1.65; }
+  .toast {
+    position: fixed; right: 20px; bottom: 20px;
+    background: #0f172a; color: #fff; padding: 10px 16px;
+    border-radius: 10px; font-size: 13px; box-shadow: 0 8px 24px rgba(15,23,42,0.18);
+    opacity: 0; transform: translateY(8px); pointer-events: none; transition: all 0.2s;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .load-more {
+    width: 100%; padding: 12px; border: none; background: transparent;
+    color: var(--accent); font-weight: 600; cursor: pointer;
+  }
+  .load-more:hover { background: var(--surface-hover); }
+  @media (max-width: 1024px) {
+    .app { grid-template-columns: 200px 320px 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-title">Mail Archive</span>
+      <span class="brand-badge">只读本地</span>
+    </div>
+
+    <div>
+      <div class="nav-section-title">视图</div>
+      <div class="nav-list" id="viewNav">
+        <button class="nav-item active" data-view="all">
+          <span class="nav-item-left"><span class="dot" style="background:#4f46e5"></span><span class="nav-item-name">全部邮件</span></span>
+          <span class="count-pill" id="totalCount">0</span>
+        </button>
+        <button class="nav-item" data-view="high">
+          <span class="nav-item-left"><span class="dot" style="background:#dc2626"></span><span class="nav-item-name">需要关注</span></span>
+          <span class="count-pill high" id="highCount">0</span>
+        </button>
+        <button class="nav-item" data-view="unread">
+          <span class="nav-item-left"><span class="dot" style="background:#0284c7"></span><span class="nav-item-name">仅看未读</span></span>
+          <span class="count-pill" id="unreadCount">0</span>
+        </button>
+        <button class="nav-item" data-view="notes">
+          <span class="nav-item-left"><span class="dot" style="background:#16a34a"></span><span class="nav-item-name">Agent 简报笔记</span></span>
+          <span class="count-pill" id="notesCount">0</span>
+        </button>
+      </div>
+    </div>
+
+    <div>
+      <div class="nav-section-title">邮箱账户</div>
+      <div class="nav-list" id="accountNav"></div>
+    </div>
+
+    <div class="sync-box" id="syncBox">
+      <div style="font-weight:600;color:var(--text);">最近同步状态</div>
+      <div id="syncStatusList" style="margin-top:6px;">加载中...</div>
+    </div>
+  </aside>
+
+  <!-- List Pane -->
+  <section class="list-pane">
+    <div class="list-header">
+      <div class="toolbar-row">
+        <input id="searchInput" class="search-input" type="search" placeholder="搜索发件人、主题或正文..." />
+        <button id="syncBtn" class="btn btn-primary" title="从已启用邮箱增量同步最近 72 小时邮件">同步</button>
+      </div>
+      <div class="filter-chips" id="timeChips">
+        <button class="chip active" data-days="">全部时间</button>
+        <button class="chip" data-days="1">24小时</button>
+        <button class="chip" data-days="7">7天</button>
+        <button class="chip" data-days="30">30天</button>
+      </div>
+      <div class="list-meta">
+        <span id="listTitle">全部邮件</span>
+        <span id="listCount">0 封</span>
+      </div>
+    </div>
+    <div class="msg-list" id="msgList"></div>
+  </section>
+
+  <!-- Detail Pane -->
+  <main class="detail-pane">
+    <div class="detail-scroll" id="detailArea">
+      <div class="empty-state">
+        <div style="font-size:16px;font-weight:600;color:var(--text);">选择一封邮件查看详情</div>
+        <div>点击左上角「同步」即可拉取所有已配置邮箱的最新邮件到本地归档。</div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const ACCOUNT_COLORS = {
+  qq: "#0ea5e9",
+  gmail_1: "#ef4444",
+  gmail_2: "#f97316",
+  work_m365: "#2563eb",
+  wecom: "#10b981",
+};
+
+const state = {
+  view: "all",       // all | high | unread | notes
+  account: "all",    // all | <account_name>
+  days: "",
+  q: "",
+  offset: 0,
+  limit: 60,
+  total: 0,
+  hasMore: false,
+  messages: [],
+  selectedId: null,
+  accounts: [],
+};
+
+function esc(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => el.classList.remove("show"), 3200);
+}
+
+async function api(url, opts) {
+  const resp = await fetch(url, opts);
+  const data = await resp.json();
+  if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+  return data;
+}
+
+function formatShortTime(tsStr) {
+  if (!tsStr) return "";
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  if (tsStr.startsWith(today)) return tsStr.slice(11, 16);
+  return tsStr.slice(5, 16);
+}
+
+async function loadOverview() {
+  const data = await api("/api/overview");
+  state.accounts = data.accounts || [];
+  document.getElementById("totalCount").textContent = data.total_messages || 0;
+  document.getElementById("highCount").textContent = data.total_high || 0;
+  document.getElementById("unreadCount").textContent = data.total_unread || 0;
+  document.getElementById("notesCount").textContent = data.notes_count || 0;
+
+  const nav = document.getElementById("accountNav");
+  nav.innerHTML = state.accounts.map(a => {
+    const color = ACCOUNT_COLORS[a.name] || "#6366f1";
+    const active = state.account === a.name && state.view !== "notes" ? "active" : "";
+    return `
+      <button class="nav-item ${active}" data-account="${esc(a.name)}">
+        <span class="nav-item-left">
+          <span class="dot" style="background:${color}"></span>
+          <span class="nav-item-name">${esc(a.label)}</span>
+        </span>
+        <span class="count-pill">${a.total_count}</span>
+      </button>
+    `;
+  }).join("");
+
+  nav.querySelectorAll(".nav-item").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.view = "all";
+      state.account = btn.dataset.account;
+      state.offset = 0;
+      updateNavHighlight();
+      loadMessages(false);
+    });
+  });
+
+  const syncList = document.getElementById("syncStatusList");
+  syncList.innerHTML = state.accounts.map(a => {
+    const ls = a.last_sync;
+    if (!ls) {
+      return `<div class="sync-row"><span>${esc(a.label)}</span><span>未同步</span></div>`;
+    }
+    const cls = ls.status === "ok" ? "sync-ok" : "sync-err";
+    const label = ls.status === "ok" ? ls.finished_at.slice(5, 16) : "失败";
+    return `<div class="sync-row" title="${esc(ls.error_message || ls.finished_at)}"><span>${esc(a.label)}</span><span class="${cls}">${esc(label)}</span></div>`;
+  }).join("") || "暂无账户";
+}
+
+function updateNavHighlight() {
+  document.querySelectorAll("#viewNav .nav-item").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.view === state.view && state.account === "all");
+  });
+  document.querySelectorAll("#accountNav .nav-item").forEach(btn => {
+    btn.classList.toggle("active", state.view !== "notes" && state.account === btn.dataset.account);
+  });
+}
+
+async function loadMessages(append = false) {
+  if (state.view === "notes") {
+    await loadNotesView();
+    return;
+  }
+  const params = new URLSearchParams();
+  if (state.account && state.account !== "all") params.set("account", state.account);
+  if (state.view === "high") params.set("priority", "high");
+  if (state.view === "unread") params.set("unread", "1");
+  if (state.days) params.set("days", state.days);
+  if (state.q) params.set("q", state.q);
+  params.set("limit", String(state.limit));
+  params.set("offset", String(append ? state.offset : 0));
+
+  const data = await api(`/api/messages?${params.toString()}`);
+  state.total = data.total;
+  state.hasMore = data.has_more;
+  state.messages = append ? state.messages.concat(data.messages) : data.messages;
+  state.offset = state.messages.length;
+
+  const accObj = state.accounts.find(a => a.name === state.account);
+  const titleMap = { all: "全部邮件", high: "需要关注", unread: "仅看未读" };
+  document.getElementById("listTitle").textContent = accObj ? accObj.label : (titleMap[state.view] || "邮件");
+  document.getElementById("listCount").textContent = `${state.total} 封`;
+
+  renderMessageList();
+}
+
+function priorityTag(p, status) {
+  if (status === "done") return `<span class="tag tag-done">已处理</span>`;
+  if (p === "high") return `<span class="tag tag-high">需关注</span>`;
+  if (p === "medium") return `<span class="tag tag-medium">留意</span>`;
+  if (p === "low") return `<span class="tag tag-low">忽略</span>`;
+  return "";
+}
+
+function renderMessageList() {
+  const listEl = document.getElementById("msgList");
+  if (!state.messages.length) {
+    listEl.innerHTML = `<div class="empty-state"><div>没有匹配的邮件</div><div style="font-size:12px;">试试点击右上角「同步」拉取最新邮件，或放宽筛选条件。</div></div>`;
+    return;
+  }
+  const html = state.messages.map(m => {
+    const active = m.id === state.selectedId ? "active" : "";
+    const unread = m.is_unread ? "unread" : "";
+    const preview = m.triage_summary || m.snippet || "";
+    return `
+      <div class="msg-card ${active} ${unread}" data-id="${m.id}">
+        <div class="msg-card-top">
+          <div class="msg-sender">
+            ${m.is_unread ? '<span class="unread-dot"></span>' : ""}
+            <span>${esc(m.sender_name || m.sender_email || "未知发件人")}</span>
+          </div>
+          <span class="msg-time">${esc(formatShortTime(m.received_at))}</span>
+        </div>
+        <div class="msg-subject">${esc(m.subject)}</div>
+        <div class="msg-preview">${esc(preview)}</div>
+        <div class="msg-tags">
+          <span class="tag tag-account">${esc(m.account_label)}</span>
+          ${priorityTag(m.priority, m.triage_status)}
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  const moreBtn = state.hasMore ? `<button class="load-more" id="loadMoreBtn">加载更多...</button>` : "";
+  listEl.innerHTML = html + moreBtn;
+
+  listEl.querySelectorAll(".msg-card").forEach(el => {
+    el.addEventListener("click", () => selectMessage(Number(el.dataset.id)));
+  });
+  const moreEl = document.getElementById("loadMoreBtn");
+  if (moreEl) moreEl.addEventListener("click", () => loadMessages(true));
+}
+
+async function selectMessage(id, fetchFull = false) {
+  state.selectedId = id;
+  document.querySelectorAll(".msg-card").forEach(el => {
+    el.classList.toggle("active", Number(el.dataset.id) === id);
+  });
+  const data = await api(`/api/messages/${id}${fetchFull ? "?fetch=1" : ""}`);
+  if (data.fetch_error) showToast(`回源拉取正文失败: ${data.fetch_error}`);
+  renderDetail(data.message);
+}
+
+function renderDetail(m) {
+  const area = document.getElementById("detailArea");
+  if (!m) return;
+  const bodyText = m.body_full || m.snippet || "(无正文内容)";
+  const hasFull = Boolean(m.body_full);
+  const triageHtml = (m.triage_summary || m.triage_reason || m.triage_action) ? `
+    <div class="triage-banner ${esc(m.priority)}">
+      ${m.triage_summary ? `<div><strong>摘要：</strong>${esc(m.triage_summary)}</div>` : ""}
+      ${m.triage_reason ? `<div><strong>判定理由：</strong>${esc(m.triage_reason)}</div>` : ""}
+      ${m.triage_action ? `<div><strong>建议动作：</strong>${esc(m.triage_action)}</div>` : ""}
+    </div>
+  ` : "";
+
+  area.innerHTML = `
+    <div class="detail-card">
+      <h1 class="detail-subject">${esc(m.subject)}</h1>
+      <div class="detail-meta">
+        <span><strong>发件人：</strong>${esc(m.sender)}</span>
+        <span><strong>邮箱：</strong>${esc(m.account_label)} / ${esc(m.folder)}</span>
+        <span><strong>时间：</strong>${esc(m.received_at)}</span>
+        <span><strong>状态：</strong>${m.is_unread ? "未读" : "已读"}</span>
+        <span><strong>UID：</strong>${m.uid}</span>
+      </div>
+      <div class="detail-actions">
+        <button class="btn" onclick="setTriage(${m.id}, 'high', 'open')">标为需关注</button>
+        <button class="btn" onclick="setTriage(${m.id}, 'medium', 'open')">标为留意</button>
+        <button class="btn" onclick="setTriage(${m.id}, 'low', 'dismissed')">忽略</button>
+        <button class="btn" onclick="setTriage(${m.id}, '${esc(m.priority || "high")}', 'done')">标为已处理</button>
+        ${!hasFull ? `<button class="btn btn-primary" id="fetchFullBtn">加载完整正文</button>` : `<span style="font-size:12px;color:var(--ok);">已缓存完整正文</span>`}
+      </div>
+      ${triageHtml}
+      <div class="detail-body">${esc(bodyText)}</div>
+    </div>
+  `;
+  const fullBtn = document.getElementById("fetchFullBtn");
+  if (fullBtn) {
+    fullBtn.addEventListener("click", async () => {
+      fullBtn.disabled = true;
+      fullBtn.textContent = "拉取中...";
+      await selectMessage(m.id, true);
+    });
+  }
+}
+
+window.setTriage = async function(id, priority, status) {
+  try {
+    const res = await api(`/api/messages/${id}/triage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ priority, triage_status: status }),
+    });
+    const idx = state.messages.findIndex(x => x.id === id);
+    if (idx !== -1 && res.message) state.messages[idx] = res.message;
+    renderMessageList();
+    renderDetail(res.message);
+    loadOverview();
+    showToast("已更新本地标记");
+  } catch (err) {
+    showToast(`更新失败: ${err.message}`);
+  }
+};
+
+async function loadNotesView() {
+  document.getElementById("listTitle").textContent = "Agent 简报笔记";
+  const data = await api("/api/notes");
+  const notes = data.notes || [];
+  document.getElementById("listCount").textContent = `${notes.length} 条`;
+  const listEl = document.getElementById("msgList");
+  const detailEl = document.getElementById("detailArea");
+
+  if (!notes.length) {
+    listEl.innerHTML = `<div class="empty-state"><div>暂无保存的分析笔记</div></div>`;
+    detailEl.innerHTML = `<div class="empty-state"><div>对话中让 Agent 保存每日邮箱总结后，会展示在这里。</div></div>`;
+    return;
+  }
+
+  listEl.innerHTML = notes.map(n => `
+    <div class="msg-card" data-note-id="${n.id}">
+      <div class="msg-card-top">
+        <span class="msg-subject" style="font-weight:600;">${esc(n.title)}</span>
+        <span class="msg-time">${esc(formatShortTime(n.created_at))}</span>
+      </div>
+      <div class="msg-preview">${esc(n.content)}</div>
+    </div>
+  `).join("");
+
+  detailEl.innerHTML = notes.map(n => `
+    <div class="note-card">
+      <div class="note-title">${esc(n.title)}</div>
+      <div class="note-meta">范围: ${esc(n.account_scope)} · 时间: ${esc(n.created_at)}</div>
+      <div class="note-body">${esc(n.content)}</div>
+    </div>
+  `).join("");
+}
+
+// Event wiring
+document.querySelectorAll("#viewNav .nav-item").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.view = btn.dataset.view;
+    state.account = "all";
+    state.offset = 0;
+    updateNavHighlight();
+    loadMessages(false);
+  });
+});
+
+document.querySelectorAll("#timeChips .chip").forEach(chip => {
+  chip.addEventListener("click", () => {
+    document.querySelectorAll("#timeChips .chip").forEach(c => c.classList.remove("active"));
+    chip.classList.add("active");
+    state.days = chip.dataset.days;
+    state.offset = 0;
+    loadMessages(false);
+  });
+});
+
+let searchTimer = null;
+document.getElementById("searchInput").addEventListener("input", e => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    state.q = e.target.value.trim();
+    state.offset = 0;
+    if (state.view === "notes") {
+      state.view = "all";
+      updateNavHighlight();
+    }
+    loadMessages(false);
+  }, 220);
+});
+
+document.getElementById("syncBtn").addEventListener("click", async () => {
+  const btn = document.getElementById("syncBtn");
+  btn.disabled = true;
+  btn.textContent = "同步中...";
+  try {
+    const payload = { account: state.account, hours: 72 };
+    const res = await api("/api/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const okCount = res.results.filter(r => r.status === "ok").length;
+    const newTotal = res.results.reduce((s, r) => s + (r.new_count || 0), 0);
+    const errs = res.results.filter(r => r.status !== "ok");
+    showToast(
+      errs.length
+        ? `同步完成: ${okCount}/${res.results.length} 成功，新增 ${newTotal} 封（${errs.map(e => e.account_label).join(",")} 失败）`
+        : `同步完成：新增 ${newTotal} 封邮件`
+    );
+    await loadOverview();
+    await loadMessages(false);
+  } catch (err) {
+    showToast(`同步失败: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "同步";
+  }
+});
+
+// Init
+(async function init() {
+  await loadOverview();
+  await loadMessages(false);
+})();
+</script>
+</body>
+</html>

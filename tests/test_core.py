@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from mail_digest.analyzer import _extract_json_array, triage_emails
+from mail_digest.archive import MailArchive
 from mail_digest.config import load_config
 from mail_digest.models import EmailMessage, LLMConfig, RulesConfig
 from mail_digest.providers.imap import (
@@ -159,6 +160,57 @@ class TestMailDigestCore(unittest.TestCase):
 
             saved = save_report(tmp_path / "reports", run_time, md)
             self.assertTrue(saved.is_file())
+
+    def test_sqlite_archive_fts_triage_and_notes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = MailArchive(Path(tmp) / "archive")
+            now = datetime.now().astimezone()
+            m1 = _make_email(subject="12月信用卡账单提醒", snippet="本期应还金额 2000 元")
+            m1.received_at = now
+            m2 = _make_email(subject="GitHub Security Alert", sender_email="noreply@github.com", snippet="New login detected")
+            m2.uid = 102
+            m2.account_name = "gmail_1"
+            m2.account_label = "Gmail-1"
+            m2.received_at = now
+
+            self.assertEqual(archive.upsert_messages([m1, m2]), 2)
+            # Re-upserting same UIDs should not duplicate
+            self.assertEqual(archive.upsert_messages([m1, m2]), 0)
+
+            # CJK query
+            cjk_res, cjk_total = archive.query_messages(query="信用卡")
+            self.assertEqual(cjk_total, 1)
+            self.assertEqual(cjk_res[0]["uid"], 101)
+
+            # FTS5 English query
+            en_res, en_total = archive.query_messages(query="Security Alert")
+            self.assertEqual(en_total, 1)
+            self.assertEqual(en_res[0]["account"], "gmail_1")
+
+            # Triage update
+            updated = archive.save_triage(
+                account_name="qq",
+                uid=101,
+                priority="high",
+                summary="信用卡账单待还",
+                reason="涉及还款",
+                action="核对账单",
+            )
+            self.assertEqual(updated, 1)
+            high_res, high_total = archive.query_messages(priority="high")
+            self.assertEqual(high_total, 1)
+            self.assertEqual(high_res[0]["triage_summary"], "信用卡账单待还")
+
+            # Notes
+            nid = archive.add_note("2026-12-22 日报", "共 1 封需关注")
+            self.assertGreater(nid, 0)
+            notes = archive.list_notes()
+            self.assertEqual(len(notes), 1)
+            self.assertEqual(notes[0]["title"], "2026-12-22 日报")
+
+            # Stats
+            stats = archive.account_stats()
+            self.assertEqual(len(stats), 2)
 
 
 if __name__ == "__main__":

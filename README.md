@@ -7,17 +7,23 @@
 ## Agent / 命令行常用指令
 
 ```bash
-# 查看已配置的邮箱账号
+# 查看已配置的邮箱账号及本地归档统计
 PYTHONPATH=src python3 -m mail_digest accounts --json
 
-# 查看所有邮箱最近 24 小时邮件（只读，不改游标/已读状态）
-PYTHONPATH=src python3 -m mail_digest list --hours 24 --json
+# 从所有已启用邮箱只读同步最新 72 小时邮件到本地 SQLite 归档（~/.local/share/mail-skills/archive/mail.db）
+PYTHONPATH=src python3 -m mail_digest sync --hours 72
 
-# 搜索指定发件人或关键词
-PYTHONPATH=src python3 -m mail_digest search --sender "关键词" --days 30 --json
+# 查看所有邮箱最近 24 小时邮件（默认秒查本地归档，加 --fresh 先同步）
+PYTHONPATH=src python3 -m mail_digest list --hours 24 --fresh --json
 
-# 读取单封邮件完整正文
+# 跨邮箱全文搜索本地归档（SQLite FTS5）
+PYTHONPATH=src python3 -m mail_digest search --query "关键词" --days 30 --json
+
+# 读取单封邮件完整正文并缓存到本地归档
 PYTHONPATH=src python3 -m mail_digest read --account qq --uid 12345 --json
+
+# 启动本地多邮箱归档浏览网页（http://127.0.0.1:8766）
+PYTHONPATH=src python3 -m mail_digest serve --port 8766
 ```
 
 ## 快速开始（先跑通 QQ 邮箱）

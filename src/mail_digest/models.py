@@ -29,6 +29,7 @@ class GeneralConfig:
     body_preview_chars: int = 1200
     report_dir: str = "reports"
     state_file: str = "data/state.json"
+    archive_dir: str = "~/.local/share/mail-skills/archive"
 
 
 @dataclass(slots=True)
