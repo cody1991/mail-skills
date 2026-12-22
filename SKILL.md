@@ -42,8 +42,10 @@ PYTHONPATH=~/.agents/skills/mail-skills/src python3 -m mail_digest list --hours 
 PYTHONPATH=~/.agents/skills/mail-skills/src python3 -m mail_digest list --account qq --hours 24 --fresh --json
 PYTHONPATH=~/.agents/skills/mail-skills/src python3 -m mail_digest list --hours 48 --unread-only --json
 
-# 单独执行批量同步（默认回溯 72 小时）
+# 单独执行批量同步（支持 --since 断点续传，或 --auto-window --notify 自动补抓并推送企微）
 PYTHONPATH=~/.agents/skills/mail-skills/src python3 -m mail_digest sync --hours 72 --json
+PYTHONPATH=~/.agents/skills/mail-skills/src python3 -m mail_digest sync --since 2026-01-01 --limit 0
+PYTHONPATH=~/.agents/skills/mail-skills/src python3 -m mail_digest sync --hours 1 --auto-window --notify --limit 100
 ```
 
 拉取到 JSON 后，由 Agent 直接按三档向用户汇报：
@@ -76,19 +78,22 @@ PYTHONPATH=~/.agents/skills/mail-skills/src python3 -m mail_digest read --accoun
 # 为某封重要邮件写入关注度标记与摘要
 PYTHONPATH=~/.agents/skills/mail-skills/src python3 -m mail_digest triage --account qq --uid 12345 --priority high --summary "一句话摘要" --reason "判定理由" --action "建议动作"
 
-# 保存一份每日简报/专题分析笔记
-PYTHONPATH=~/.agents/skills/mail-skills/src python3 -m mail_digest note add --title "2026-12-22 每日邮箱简报" --content "..."
+# 按邮箱分别保存简报/专题分析笔记（推荐分邮箱保存并附本地直达链接 http://127.0.0.1:8766/accounts/<account>/uid/<uid>）
+PYTHONPATH=~/.agents/skills/mail-skills/src python3 -m mail_digest note add --account qq --title "QQ邮箱 · 最近30天重要邮件报告" --content "..."
 ```
 
-### 6. 启动本地多邮箱浏览网页
+### 6. 本地网页端与 macOS 常驻后台（`launchd`）
 
-用户想在浏览器里集中查看各账户邮件、搜索历史归档或手动点同步时：
+用户想在浏览器里查看各账户邮件、搜索历史归档或查看简报时，打开 `http://127.0.0.1:8766`（仅本机监听）：
 
 ```bash
+# 手动前台启动
 PYTHONPATH=~/.agents/skills/mail-skills/src python3 -m mail_digest serve --port 8766
-```
 
-启动后打开 `http://127.0.0.1:8766`（仅本机监听）。
+# 安装/卸载 macOS 网页常驻自启 & 每小时自动同步企微通知
+~/.agents/skills/mail-skills/scripts/install_web_launchd.sh --port 8766
+~/.agents/skills/mail-skills/scripts/install_launchd.sh --interval 3600
+```
 
 ## 安全与输出规范
 
