@@ -77,6 +77,16 @@ def _make_handler(ctx: _MailWebContext) -> type[BaseHTTPRequestHandler]:
                 self._handle_messages(qs)
                 return
 
+            if path.startswith("/api/accounts/"):
+                parts = path.strip("/").split("/")
+                # /api/accounts/<account>/uid/<uid>
+                if len(parts) == 5 and parts[3] == "uid" and parts[4].isdigit():
+                    fetch_full = qs.get("fetch", ["0"])[0] == "1"
+                    self._handle_message_detail_by_uid(
+                        parts[2], int(parts[4]), fetch_full=fetch_full
+                    )
+                    return
+
             if path.startswith("/api/messages/"):
                 rest = path[len("/api/messages/") :].strip("/")
                 if rest.isdigit():
@@ -115,6 +125,27 @@ def _make_handler(ctx: _MailWebContext) -> type[BaseHTTPRequestHandler]:
                 note_id = ctx.archive.add_note(title=title, content=content, account_scope=scope)
                 self._send_json({"id": note_id, "ok": True})
                 return
+
+            if path.startswith("/api/accounts/") and path.endswith("/triage"):
+                parts = path.strip("/").split("/")
+                # /api/accounts/<account>/uid/<uid>/triage
+                if len(parts) == 6 and parts[3] == "uid" and parts[4].isdigit():
+                    msg = ctx.archive.get_message_by_uid(parts[2], int(parts[4]))
+                    if not msg:
+                        self._send_json({"error": "邮件不存在"}, status=404)
+                        return
+                    body = self._read_json_body()
+                    ctx.archive.update_triage_by_id(
+                        msg_id=int(msg["id"]),
+                        priority=body.get("priority"),
+                        triage_status=body.get("triage_status"),
+                        triage_summary=body.get("triage_summary"),
+                        triage_action=body.get("triage_action"),
+                    )
+                    self._send_json(
+                        {"ok": True, "message": ctx.archive.get_message_by_id(int(msg["id"]))}
+                    )
+                    return
 
             if path.startswith("/api/messages/") and path.endswith("/triage"):
                 parts = path.strip("/").split("/")
@@ -224,7 +255,21 @@ def _make_handler(ctx: _MailWebContext) -> type[BaseHTTPRequestHandler]:
             if not msg:
                 self._send_json({"error": "邮件不存在"}, status=404)
                 return
+            self._finish_message_detail(msg, fetch_full=fetch_full)
 
+        def _handle_message_detail_by_uid(
+            self, account_name: str, uid: int, fetch_full: bool = False
+        ) -> None:
+            msg = ctx.archive.get_message_by_uid(account_name, uid)
+            if not msg:
+                self._send_json({"error": "邮件不存在"}, status=404)
+                return
+            self._finish_message_detail(msg, fetch_full=fetch_full)
+
+        def _finish_message_detail(
+            self, msg: dict[str, Any], fetch_full: bool = False
+        ) -> None:
+            msg_id = int(msg["id"])
             if fetch_full and not msg.get("body_full"):
                 acc_cfg = next((a for a in ctx.cfg.accounts if a.name == msg["account"]), None)
                 if acc_cfg is not None:

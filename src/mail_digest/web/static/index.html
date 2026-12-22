@@ -324,9 +324,22 @@ const state = {
   total: 0,
   hasMore: false,
   messages: [],
-  selectedId: null,
+  selectedKey: null, // "<account>:<uid>"
   accounts: [],
 };
+
+function msgKey(account, uid) {
+  return `${account}:${uid}`;
+}
+
+function parseMsgKey(key) {
+  if (!key || !key.includes(":")) return null;
+  const idx = key.lastIndexOf(":");
+  const account = key.slice(0, idx);
+  const uidStr = key.slice(idx + 1);
+  if (!account || !/^\d+$/.test(uidStr)) return null;
+  return { account, uid: Number(uidStr) };
+}
 
 function esc(str) {
   return String(str || "")
@@ -357,7 +370,13 @@ function parseRouteFromLocation() {
 
   let view = "all";
   let account = "all";
-  if (path.startsWith("/accounts/")) {
+  let selectedKey = null;
+
+  const acctUidMatch = path.match(/^\/accounts\/([^/]+)\/uid\/(\d+)$/);
+  if (acctUidMatch) {
+    account = decodeURIComponent(acctUidMatch[1]);
+    selectedKey = msgKey(account, Number(acctUidMatch[2]));
+  } else if (path.startsWith("/accounts/")) {
     account = decodeURIComponent(path.slice("/accounts/".length)) || "all";
   } else if (path.startsWith("/views/")) {
     const v = decodeURIComponent(path.slice("/views/".length));
@@ -366,24 +385,34 @@ function parseRouteFromLocation() {
 
   const days = qs.get("days") || "";
   const q = qs.get("q") || "";
-  const mailRaw = qs.get("mail");
-  const selectedId = mailRaw && /^\d+$/.test(mailRaw) ? Number(mailRaw) : null;
+  if (!selectedKey) {
+    const mailRaw = qs.get("mail");
+    if (mailRaw && parseMsgKey(mailRaw)) selectedKey = mailRaw;
+  }
 
-  return { view, account, days, q, selectedId };
+  return { view, account, days, q, selectedKey };
 }
 
 function buildRouteUrl() {
   let path = "/";
+  let usePathUid = false;
+  const sel = parseMsgKey(state.selectedKey);
+
   if (state.view === "notes" || state.view === "high" || state.view === "unread") {
     path = `/views/${encodeURIComponent(state.view)}`;
   } else if (state.account && state.account !== "all") {
-    path = `/accounts/${encodeURIComponent(state.account)}`;
+    if (sel && sel.account === state.account) {
+      path = `/accounts/${encodeURIComponent(sel.account)}/uid/${sel.uid}`;
+      usePathUid = true;
+    } else {
+      path = `/accounts/${encodeURIComponent(state.account)}`;
+    }
   }
 
   const qs = new URLSearchParams();
   if (state.days) qs.set("days", state.days);
   if (state.q) qs.set("q", state.q);
-  if (state.selectedId && state.view !== "notes") qs.set("mail", String(state.selectedId));
+  if (sel && !usePathUid && state.view !== "notes") qs.set("mail", state.selectedKey);
   const query = qs.toString();
   return query ? `${path}?${query}` : path;
 }
@@ -442,7 +471,7 @@ async function loadOverview() {
     btn.addEventListener("click", () => {
       state.view = "all";
       state.account = btn.dataset.account;
-      state.selectedId = null;
+      state.selectedKey = null;
       state.offset = 0;
       updateNavHighlight();
       syncUrl(false);
@@ -514,11 +543,12 @@ function renderMessageList() {
     return;
   }
   const html = state.messages.map(m => {
-    const active = m.id === state.selectedId ? "active" : "";
+    const key = msgKey(m.account, m.uid);
+    const active = key === state.selectedKey ? "active" : "";
     const unread = m.is_unread ? "unread" : "";
     const preview = m.triage_summary || m.snippet || "";
     return `
-      <div class="msg-card ${active} ${unread}" data-id="${m.id}">
+      <div class="msg-card ${active} ${unread}" data-key="${esc(key)}" data-account="${esc(m.account)}" data-uid="${m.uid}">
         <div class="msg-card-top">
           <div class="msg-sender">
             ${m.is_unread ? '<span class="unread-dot"></span>' : ""}
@@ -540,20 +570,21 @@ function renderMessageList() {
   listEl.innerHTML = html + moreBtn;
 
   listEl.querySelectorAll(".msg-card").forEach(el => {
-    el.addEventListener("click", () => selectMessage(Number(el.dataset.id)));
+    el.addEventListener("click", () => selectMessage(el.dataset.account, Number(el.dataset.uid)));
   });
   const moreEl = document.getElementById("loadMoreBtn");
   if (moreEl) moreEl.addEventListener("click", () => loadMessages(true));
 }
 
-async function selectMessage(id, fetchFull = false, updateHistory = true) {
-  state.selectedId = id;
+async function selectMessage(account, uid, fetchFull = false, updateHistory = true) {
+  const key = msgKey(account, uid);
+  state.selectedKey = key;
   if (updateHistory) syncUrl(false);
   document.querySelectorAll(".msg-card").forEach(el => {
-    el.classList.toggle("active", Number(el.dataset.id) === id);
+    el.classList.toggle("active", el.dataset.key === key);
   });
   try {
-    const data = await api(`/api/messages/${id}${fetchFull ? "?fetch=1" : ""}`);
+    const data = await api(`/api/accounts/${encodeURIComponent(account)}/uid/${uid}${fetchFull ? "?fetch=1" : ""}`);
     if (data.fetch_error) showToast(`回源拉取正文失败: ${data.fetch_error}`);
     renderDetail(data.message);
   } catch (err) {
@@ -585,10 +616,10 @@ function renderDetail(m) {
         <span><strong>UID：</strong>${m.uid}</span>
       </div>
       <div class="detail-actions">
-        <button class="btn" onclick="setTriage(${m.id}, 'high', 'open')">标为需关注</button>
-        <button class="btn" onclick="setTriage(${m.id}, 'medium', 'open')">标为留意</button>
-        <button class="btn" onclick="setTriage(${m.id}, 'low', 'dismissed')">忽略</button>
-        <button class="btn" onclick="setTriage(${m.id}, '${esc(m.priority || "high")}', 'done')">标为已处理</button>
+        <button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, 'high', 'open')">标为需关注</button>
+        <button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, 'medium', 'open')">标为留意</button>
+        <button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, 'low', 'dismissed')">忽略</button>
+        <button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, '${esc(m.priority || "high")}', 'done')">标为已处理</button>
         ${!hasFull ? `<button class="btn btn-primary" id="fetchFullBtn">加载完整正文</button>` : `<span style="font-size:12px;color:var(--ok);">已缓存完整正文</span>`}
       </div>
       ${triageHtml}
@@ -600,19 +631,19 @@ function renderDetail(m) {
     fullBtn.addEventListener("click", async () => {
       fullBtn.disabled = true;
       fullBtn.textContent = "拉取中...";
-      await selectMessage(m.id, true);
+      await selectMessage(m.account, m.uid, true, false);
     });
   }
 }
 
-window.setTriage = async function(id, priority, status) {
+window.setTriage = async function(account, uid, priority, status) {
   try {
-    const res = await api(`/api/messages/${id}/triage`, {
+    const res = await api(`/api/accounts/${encodeURIComponent(account)}/uid/${uid}/triage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ priority, triage_status: status }),
     });
-    const idx = state.messages.findIndex(x => x.id === id);
+    const idx = state.messages.findIndex(x => x.account === account && x.uid === uid);
     if (idx !== -1 && res.message) state.messages[idx] = res.message;
     renderMessageList();
     renderDetail(res.message);
@@ -661,7 +692,7 @@ document.querySelectorAll("#viewNav .nav-item").forEach(btn => {
   btn.addEventListener("click", () => {
     state.view = btn.dataset.view;
     state.account = "all";
-    state.selectedId = null;
+    state.selectedKey = null;
     state.offset = 0;
     updateNavHighlight();
     syncUrl(false);
@@ -730,12 +761,13 @@ async function applyRouteAndLoad() {
   state.account = r.account;
   state.days = r.days;
   state.q = r.q;
-  state.selectedId = r.selectedId;
+  state.selectedKey = r.selectedKey;
   state.offset = 0;
   applyControlsFromState();
   await loadMessages(false);
-  if (state.selectedId && state.view !== "notes") {
-    await selectMessage(state.selectedId, false, false);
+  const sel = parseMsgKey(state.selectedKey);
+  if (sel && state.view !== "notes") {
+    await selectMessage(sel.account, sel.uid, false, false);
   }
 }
 
