@@ -275,30 +275,22 @@
     </div>
 
     <div>
+      <div class="nav-section-title">邮箱账户</div>
+      <div class="nav-list" id="accountNav"></div>
+    </div>
+
+    <div>
       <div class="nav-section-title">视图</div>
       <div class="nav-list" id="viewNav">
-        <button class="nav-item active" data-view="all">
-          <span class="nav-item-left"><span class="dot" style="background:#4f46e5"></span><span class="nav-item-name">全部邮件</span></span>
-          <span class="count-pill" id="totalCount">0</span>
-        </button>
         <button class="nav-item" data-view="high">
           <span class="nav-item-left"><span class="dot" style="background:#dc2626"></span><span class="nav-item-name">我的关注</span></span>
           <span class="count-pill high" id="highCount">0</span>
-        </button>
-        <button class="nav-item" data-view="unread">
-          <span class="nav-item-left"><span class="dot" style="background:#0284c7"></span><span class="nav-item-name">仅看未读</span></span>
-          <span class="count-pill" id="unreadCount">0</span>
         </button>
         <button class="nav-item" data-view="notes">
           <span class="nav-item-left"><span class="dot" style="background:#16a34a"></span><span class="nav-item-name">Agent 简报笔记</span></span>
           <span class="count-pill" id="notesCount">0</span>
         </button>
       </div>
-    </div>
-
-    <div>
-      <div class="nav-section-title">邮箱账户</div>
-      <div class="nav-list" id="accountNav"></div>
     </div>
 
     <div class="sync-box" id="syncBox">
@@ -406,8 +398,8 @@ function parseRouteFromLocation() {
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
   const qs = new URLSearchParams(window.location.search);
 
-  let view = "all";
-  let account = "all";
+  let view = "account";
+  let account = "";
   let selectedKey = null;
 
   const acctUidMatch = path.match(/^\/accounts\/([^/]+)\/uid\/(\d+)$/);
@@ -415,10 +407,14 @@ function parseRouteFromLocation() {
     account = decodeURIComponent(acctUidMatch[1]);
     selectedKey = msgKey(account, Number(acctUidMatch[2]));
   } else if (path.startsWith("/accounts/")) {
-    account = decodeURIComponent(path.slice("/accounts/".length)) || "all";
+    account = decodeURIComponent(path.slice("/accounts/".length)) || "";
   } else if (path.startsWith("/views/")) {
     const v = decodeURIComponent(path.slice("/views/".length));
-    if (["high", "unread", "notes", "all"].includes(v)) view = v;
+    if (["high", "notes"].includes(v)) view = v;
+  }
+
+  if (view === "account" && !account && state.accounts.length) {
+    account = state.accounts[0].name;
   }
 
   const days = qs.get("days") || "";
@@ -436,9 +432,9 @@ function buildRouteUrl() {
   let usePathUid = false;
   const sel = parseMsgKey(state.selectedKey);
 
-  if (state.view === "notes" || state.view === "high" || state.view === "unread") {
+  if (state.view === "notes" || state.view === "high") {
     path = `/views/${encodeURIComponent(state.view)}`;
-  } else if (state.account && state.account !== "all") {
+  } else if (state.account) {
     if (sel && sel.account === state.account) {
       path = `/accounts/${encodeURIComponent(sel.account)}/uid/${sel.uid}`;
       usePathUid = true;
@@ -485,15 +481,13 @@ function formatShortTime(tsStr) {
 async function loadOverview() {
   const data = await api("/api/overview");
   state.accounts = data.accounts || [];
-  document.getElementById("totalCount").textContent = data.total_messages || 0;
   document.getElementById("highCount").textContent = data.total_high || 0;
-  document.getElementById("unreadCount").textContent = data.total_unread || 0;
   document.getElementById("notesCount").textContent = data.notes_count || 0;
 
   const nav = document.getElementById("accountNav");
   nav.innerHTML = state.accounts.map(a => {
     const color = ACCOUNT_COLORS[a.name] || "#6366f1";
-    const active = state.account === a.name && state.view !== "notes" ? "active" : "";
+    const active = state.view === "account" && state.account === a.name ? "active" : "";
     const subEmail = a.email ? `<span class="nav-item-sub" title="${esc(a.email)}">${esc(a.email)}</span>` : "";
     return `
       <button class="nav-item ${active}" data-account="${esc(a.name)}">
@@ -511,10 +505,11 @@ async function loadOverview() {
 
   nav.querySelectorAll(".nav-item").forEach(btn => {
     btn.addEventListener("click", () => {
-      state.view = "all";
+      state.view = "account";
       state.account = btn.dataset.account;
       state.selectedKey = null;
       state.offset = 0;
+      clearDetailToolbar();
       updateNavHighlight();
       syncUrl(false);
       loadMessages(false);
@@ -535,10 +530,10 @@ async function loadOverview() {
 
 function updateNavHighlight() {
   document.querySelectorAll("#viewNav .nav-item").forEach(btn => {
-    btn.classList.toggle("active", btn.dataset.view === state.view && state.account === "all");
+    btn.classList.toggle("active", btn.dataset.view === state.view);
   });
   document.querySelectorAll("#accountNav .nav-item").forEach(btn => {
-    btn.classList.toggle("active", state.view !== "notes" && state.account === btn.dataset.account);
+    btn.classList.toggle("active", state.view === "account" && state.account === btn.dataset.account);
   });
 }
 
@@ -548,9 +543,8 @@ async function loadMessages(append = false) {
     return;
   }
   const params = new URLSearchParams();
-  if (state.account && state.account !== "all") params.set("account", state.account);
+  if (state.view === "account" && state.account) params.set("account", state.account);
   if (state.view === "high") params.set("priority", "high");
-  if (state.view === "unread") params.set("unread", "1");
   if (state.days) params.set("days", state.days);
   if (state.q) params.set("q", state.q);
   params.set("limit", String(state.limit));
@@ -563,8 +557,8 @@ async function loadMessages(append = false) {
   state.offset = state.messages.length;
 
   const accObj = state.accounts.find(a => a.name === state.account);
-  const titleMap = { all: "全部邮件", high: "我的关注", unread: "仅看未读" };
-  document.getElementById("listTitle").textContent = accObj ? accObj.label : (titleMap[state.view] || "邮件");
+  document.getElementById("listTitle").textContent =
+    state.view === "high" ? "我的关注" : (accObj ? accObj.label : "邮件");
   document.getElementById("listCount").textContent = `${state.total} 封`;
 
   renderMessageList();
@@ -594,23 +588,23 @@ function renderMessageList() {
   const html = state.messages.map(m => {
     const key = msgKey(m.account, m.uid);
     const active = key === state.selectedKey ? "active" : "";
-    const unread = m.is_unread ? "unread" : "";
     const preview = m.triage_summary || m.snippet || "";
+    const showAccountBadge = state.view === "high";
+    const prioHtml = priorityTag(m.priority, m.triage_status);
+    const tagsHtml = (showAccountBadge || prioHtml)
+      ? `<div class="msg-tags">${showAccountBadge ? accountBadgeHtml(m.account, m.account_label) : ""}${prioHtml}</div>`
+      : "";
     return `
-      <div class="msg-card ${active} ${unread}" data-key="${esc(key)}" data-account="${esc(m.account)}" data-uid="${m.uid}">
+      <div class="msg-card ${active}" data-key="${esc(key)}" data-account="${esc(m.account)}" data-uid="${m.uid}">
         <div class="msg-card-top">
           <div class="msg-sender">
-            ${m.is_unread ? '<span class="unread-dot"></span>' : ""}
             <span>${esc(m.sender_name || m.sender_email || "未知发件人")}</span>
           </div>
           <span class="msg-time">${esc(formatShortTime(m.received_at))}</span>
         </div>
         <div class="msg-subject">${esc(m.subject)}</div>
         <div class="msg-preview">${esc(preview)}</div>
-        <div class="msg-tags">
-          ${accountBadgeHtml(m.account, m.account_label)}
-          ${priorityTag(m.priority, m.triage_status)}
-        </div>
+        ${tagsHtml}
       </div>
     `;
   }).join("");
@@ -725,7 +719,6 @@ function renderDetail(m) {
   toolbar.classList.remove("hidden");
   toolbar.innerHTML = `
     <div class="toolbar-group">
-      <button class="btn" id="toggleReadBtn">${m.is_unread ? "标为已读（同步邮箱）" : "标为未读（同步邮箱）"}</button>
       ${m.priority === "high"
         ? `<button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, '', 'open')">取消关注</button>`
         : `<button class="btn" onclick="setTriage('${esc(m.account)}', ${m.uid}, 'high', 'open')">★ 加入我的关注</button>`}
@@ -743,7 +736,6 @@ function renderDetail(m) {
         <span><strong>发件人：</strong>${esc(m.sender)}</span>
         <span><strong>所属邮箱：</strong>${esc(accountDisplay)} / ${esc(m.folder)}</span>
         <span><strong>时间：</strong>${esc(m.received_at)}</span>
-        <span><strong>状态：</strong>${m.is_unread ? "未读" : "已读"}</span>
         <span><strong>UID：</strong>${m.uid}</span>
       </div>
       ${triageHtml}
@@ -902,9 +894,10 @@ async function loadNotesView() {
 document.querySelectorAll("#viewNav .nav-item").forEach(btn => {
   btn.addEventListener("click", () => {
     state.view = btn.dataset.view;
-    state.account = "all";
+    state.account = "";
     state.selectedKey = null;
     state.offset = 0;
+    clearDetailToolbar();
     updateNavHighlight();
     syncUrl(false);
     loadMessages(false);
@@ -929,7 +922,8 @@ document.getElementById("searchInput").addEventListener("input", e => {
     state.q = e.target.value.trim();
     state.offset = 0;
     if (state.view === "notes") {
-      state.view = "all";
+      state.view = "account";
+      state.account = state.accounts.length ? state.accounts[0].name : "";
       updateNavHighlight();
     }
     syncUrl(true);
@@ -942,7 +936,7 @@ document.getElementById("syncBtn").addEventListener("click", async () => {
   btn.disabled = true;
   btn.textContent = "同步中...";
   try {
-    const payload = { account: state.account, hours: 72 };
+    const payload = { account: state.view === "account" && state.account ? state.account : "all", hours: 72 };
     const res = await api("/api/sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -974,6 +968,7 @@ async function applyRouteAndLoad() {
   state.q = r.q;
   state.selectedKey = r.selectedKey;
   state.offset = 0;
+  syncUrl(true);
   applyControlsFromState();
   await loadMessages(false);
   const sel = parseMsgKey(state.selectedKey);
