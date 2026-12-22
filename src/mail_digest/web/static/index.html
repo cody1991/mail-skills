@@ -200,7 +200,7 @@
   .detail-scroll { flex: 1; overflow-y: auto; padding: 20px 28px 32px; }
   .detail-card {
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 12px; padding: 24px 28px; max-width: 920px;
+    border-radius: 12px; padding: 24px 28px; max-width: 960px; margin: 0 auto;
     box-shadow: 0 1px 3px rgba(0,0,0,0.03);
   }
   .detail-subject {
@@ -246,7 +246,9 @@
     margin-top: 16px; border-radius: 8px; overflow: hidden; background: #ffffff;
   }
   .mail-iframe {
-    width: 100%; border: none; display: block; min-height: 360px; background: #ffffff;
+    width: 100%; border: none; display: block;
+    min-height: calc(100vh - 230px);
+    background: #ffffff;
   }
   .view-toggle {
     display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius);
@@ -669,10 +671,11 @@ function resizeMailIframe(iframe) {
   try {
     const doc = iframe.contentDocument;
     if (!doc) return;
+    const minH = Math.max(window.innerHeight - 230, 420);
     const h = Math.max(
       doc.body ? doc.body.scrollHeight : 0,
       doc.documentElement ? doc.documentElement.scrollHeight : 0,
-      260
+      minH
     );
     iframe.style.height = (h + 24) + "px";
   } catch (e) {}
@@ -754,15 +757,24 @@ function renderDetail(m) {
   if (mode === "html") {
     const iframe = document.getElementById("mailIframe");
     if (iframe) {
-      iframe.addEventListener("load", () => {
+      let ro = null;
+      const attachResize = () => {
         resizeMailIframe(iframe);
         try {
-          const imgs = iframe.contentDocument.querySelectorAll("img");
-          imgs.forEach(img => img.addEventListener("load", () => resizeMailIframe(iframe)));
+          const doc = iframe.contentDocument;
+          if (!doc || !doc.body) return;
+          if (typeof ResizeObserver !== "undefined" && !ro) {
+            ro = new ResizeObserver(() => resizeMailIframe(iframe));
+            ro.observe(doc.body);
+          }
+          doc.querySelectorAll("img").forEach(img => {
+            img.addEventListener("load", () => resizeMailIframe(iframe), { once: true });
+          });
         } catch (e) {}
-        setTimeout(() => resizeMailIframe(iframe), 350);
-      });
+      };
+      iframe.addEventListener("load", attachResize);
       iframe.srcdoc = buildSandboxedSrcdoc(m.body_html, state.allowRemoteImages);
+      requestAnimationFrame(() => setTimeout(attachResize, 60));
     }
   }
 
