@@ -428,6 +428,14 @@ class MailArchive:
 
         return [_row_to_dict(r, include_html=False) for r in rows], total
 
+    def get_existing_uids(self, account_name: str, folder: str) -> set[int]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT uid FROM messages WHERE account_name = ? AND folder = ?",
+                (account_name, folder),
+            ).fetchall()
+        return {int(r["uid"]) for r in rows}
+
     def get_message_by_id(self, msg_id: int) -> dict[str, Any] | None:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM messages WHERE id = ?", (msg_id,)).fetchone()

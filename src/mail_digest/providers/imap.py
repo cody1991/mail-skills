@@ -11,6 +11,7 @@ from email.header import decode_header
 from email.message import Message
 from email.utils import parseaddr, parsedate_to_datetime
 from html.parser import HTMLParser
+from typing import Callable
 
 from ..html_sanitize import sanitize_email_html
 from ..models import EmailMessage
@@ -225,6 +226,42 @@ class ImapMailProvider(MailProvider):
             except Exception:
                 pass
 
+    def _parse_fetched_item(
+        self,
+        folder: str,
+        uid: int,
+        raw_email: bytes,
+        is_unread: bool,
+        body_preview_chars: int,
+        cutoff_dt: datetime | None = None,
+    ) -> EmailMessage | None:
+        parsed = email.message_from_bytes(raw_email)
+        received_at = parse_received_at(parsed.get("Date"))
+        if cutoff_dt is not None and received_at < cutoff_dt:
+            return None
+
+        subject = decode_mime_header(parsed.get("Subject")) or "(无主题)"
+        raw_from = parsed.get("From") or ""
+        sender_name_raw, sender_email = parseaddr(raw_from)
+        sender_name = decode_mime_header(sender_name_raw)
+        message_id = (parsed.get("Message-ID") or "").strip()
+        snippet, body_html = extract_body_parts(parsed, body_preview_chars)
+
+        return EmailMessage(
+            account_name=self.account.name,
+            account_label=self.account.label,
+            folder=folder,
+            uid=uid,
+            message_id=message_id,
+            subject=subject,
+            sender_name=sender_name,
+            sender_email=sender_email.lower(),
+            received_at=received_at,
+            snippet=snippet,
+            is_unread=is_unread,
+            body_html=body_html,
+        )
+
     def fetch_folder(
         self,
         folder: str,
@@ -233,6 +270,9 @@ class ImapMailProvider(MailProvider):
         max_emails: int,
         body_preview_chars: int,
         ignore_cursor: bool = False,
+        skip_uids: set[int] | None = None,
+        batch_size: int = 25,
+        on_batch: Callable[[list[EmailMessage], int, int], None] | None = None,
     ) -> FetchBatch:
         conn = self._connect()
         try:
@@ -269,62 +309,89 @@ class ImapMailProvider(MailProvider):
 
             highest_uid = max(uids[-1] if uids else 0, cursor.last_uid if use_cursor else 0)
 
+            if skip_uids:
+                uids = [u for u in uids if u not in skip_uids]
+
             if max_emails > 0 and len(uids) > max_emails:
                 uids = uids[-max_emails:]
 
+            # Fetch newest batches first so recent emails appear immediately
+            uids_desc = list(reversed(uids))
+            total_to_fetch = len(uids_desc)
+            effective_cutoff = None if use_cursor else cutoff_dt
             messages: list[EmailMessage] = []
-            for uid in uids:
-                # BODY.PEEK[] ensures the email stays unread on the server
-                status, msg_data = conn.uid("FETCH", str(uid), "(FLAGS BODY.PEEK[])")
-                if status != "OK" or not msg_data:
-                    continue
+            processed = 0
 
-                raw_email: bytes | None = None
-                is_unread = True
-                for item in msg_data:
-                    if isinstance(item, tuple) and len(item) >= 2:
-                        meta, body_bytes = item[0], item[1]
-                        if isinstance(meta, bytes):
-                            flags_match = _FLAGS_RE.search(meta)
-                            if flags_match and b"\\Seen" in flags_match.group(1):
+            for start in range(0, total_to_fetch, max(batch_size, 1)):
+                chunk_uids = uids_desc[start : start + max(batch_size, 1)]
+                uid_csv = ",".join(str(u) for u in chunk_uids)
+                chunk_msgs: list[EmailMessage] = []
+
+                try:
+                    status, msg_data = conn.uid("FETCH", uid_csv, "(UID FLAGS BODY.PEEK[])")
+                except Exception:
+                    status, msg_data = "NO", []
+
+                if status == "OK" and msg_data:
+                    for item in msg_data:
+                        if isinstance(item, tuple) and len(item) >= 2:
+                            meta, body_bytes = item[0], item[1]
+                            if not isinstance(meta, bytes) or not isinstance(body_bytes, bytes):
+                                continue
+                            uid_m = _UID_RE.search(meta)
+                            if not uid_m:
+                                continue
+                            uid = int(uid_m.group(1))
+                            is_unread = True
+                            flags_m = _FLAGS_RE.search(meta)
+                            if flags_m and b"\\Seen" in flags_m.group(1):
                                 is_unread = False
-                        if isinstance(body_bytes, bytes):
-                            raw_email = body_bytes
-                            break
+                            parsed_msg = self._parse_fetched_item(
+                                folder=folder,
+                                uid=uid,
+                                raw_email=body_bytes,
+                                is_unread=is_unread,
+                                body_preview_chars=body_preview_chars,
+                                cutoff_dt=effective_cutoff,
+                            )
+                            if parsed_msg is not None:
+                                chunk_msgs.append(parsed_msg)
+                else:
+                    # Fallback to single-UID fetch if batch failed
+                    for uid in chunk_uids:
+                        try:
+                            s1, d1 = conn.uid("FETCH", str(uid), "(FLAGS BODY.PEEK[])")
+                        except Exception:
+                            continue
+                        if s1 != "OK" or not d1:
+                            continue
+                        for item in d1:
+                            if isinstance(item, tuple) and len(item) >= 2:
+                                meta, body_bytes = item[0], item[1]
+                                if not isinstance(body_bytes, bytes):
+                                    continue
+                                is_unread = True
+                                if isinstance(meta, bytes):
+                                    flags_m = _FLAGS_RE.search(meta)
+                                    if flags_m and b"\\Seen" in flags_m.group(1):
+                                        is_unread = False
+                                parsed_msg = self._parse_fetched_item(
+                                    folder=folder,
+                                    uid=uid,
+                                    raw_email=body_bytes,
+                                    is_unread=is_unread,
+                                    body_preview_chars=body_preview_chars,
+                                    cutoff_dt=effective_cutoff,
+                                )
+                                if parsed_msg is not None:
+                                    chunk_msgs.append(parsed_msg)
+                                break
 
-                if raw_email is None:
-                    continue
-
-                parsed = email.message_from_bytes(raw_email)
-                received_at = parse_received_at(parsed.get("Date"))
-
-                # For time-based scans (first run or --ignore-cursor), enforce exact cutoff_dt
-                if not use_cursor and received_at < cutoff_dt:
-                    continue
-
-                subject = decode_mime_header(parsed.get("Subject")) or "(无主题)"
-                raw_from = parsed.get("From") or ""
-                sender_name_raw, sender_email = parseaddr(raw_from)
-                sender_name = decode_mime_header(sender_name_raw)
-                message_id = (parsed.get("Message-ID") or "").strip()
-                snippet, body_html = extract_body_parts(parsed, body_preview_chars)
-
-                messages.append(
-                    EmailMessage(
-                        account_name=self.account.name,
-                        account_label=self.account.label,
-                        folder=folder,
-                        uid=uid,
-                        message_id=message_id,
-                        subject=subject,
-                        sender_name=sender_name,
-                        sender_email=sender_email.lower(),
-                        received_at=received_at,
-                        snippet=snippet,
-                        is_unread=is_unread,
-                        body_html=body_html,
-                    )
-                )
+                processed += len(chunk_uids)
+                if on_batch is not None:
+                    on_batch(chunk_msgs, processed, total_to_fetch)
+                else:
+                    messages.extend(chunk_msgs)
 
             messages.sort(key=lambda m: m.received_at, reverse=True)
             return FetchBatch(

@@ -153,13 +153,21 @@ def cmd_sync(args: argparse.Namespace) -> int:
         print("没有已启用的邮箱账号。", file=sys.stderr)
         return 1
 
+    since_dt: datetime | None = None
+    if args.since:
+        local_tz = datetime.now().astimezone().tzinfo
+        since_dt = datetime.strptime(args.since.strip(), "%Y-%m-%d").replace(tzinfo=local_tz)
+
     archive = MailArchive(Path(cfg.general.archive_dir))
     results = sync_accounts(
         cfg=cfg,
         archive=archive,
         accounts=targets,
         hours=args.hours,
+        since_dt=since_dt,
         max_emails=args.limit,
+        skip_existing=bool(args.skip_existing or args.since),
+        show_progress=not args.json,
     )
     if args.json:
         print(
@@ -167,6 +175,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
                 {
                     "archive_db": str(archive.db_path),
                     "hours": args.hours,
+                    "since": args.since or "",
                     "results": [r.to_dict() for r in results],
                 },
                 ensure_ascii=False,
@@ -510,10 +519,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_test.add_argument("--account", help="仅测试指定账号（支持逗号分隔）")
     p_test.set_defaults(func=cmd_test_conn)
 
-    p_sync = sub.add_parser("sync", help="从远程邮箱只读同步最新邮件到本地 SQLite 归档")
+    p_sync = sub.add_parser("sync", help="从远程邮箱只读同步邮件到本地 SQLite 归档")
     p_sync.add_argument("--account", help="指定账号名或标签，支持逗号分隔")
     p_sync.add_argument("--hours", type=int, default=72, help="回溯同步小时数（默认: 72）")
-    p_sync.add_argument("--limit", type=int, default=50, help="每个邮箱最多拉取条数（默认: 50）")
+    p_sync.add_argument("--since", help="从指定日期开始同步（格式 YYYY-MM-DD，自动跳过已入档 UID，支持断点续传）")
+    p_sync.add_argument("--limit", type=int, default=50, help="每个邮箱最多拉取条数（0 表示不限制，默认: 50）")
+    p_sync.add_argument("--skip-existing", action="store_true", help="跳过本地归档中已存在的 UID")
     p_sync.add_argument("--json", action="store_true", help="输出 JSON 格式")
     p_sync.set_defaults(func=cmd_sync)
 
